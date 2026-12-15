@@ -1,0 +1,213 @@
+name: Release
+
+# One file does everything, because npm "trusted publishing" is tied to this exact file name (release.yml):
+#
+#   every night   look for a new yt-dlp / gallery-dl release -> test with it -> bump the patch version -> publish
+#   by hand       Actions > Release > Run workflow  (bump: patch / minor / major, or "none" = publish package.json as it is)
+#   tag push      git tag v1.2.3 && git push --tags  -> publish that tag
+#
+# One-time setup is explained in docs/RELEASING.md. Nothing is published unless every check below is green.
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump ("none" publishes the version already in package.json)'
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Check engines, test, bump version
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      publish: ${{ steps.push.outputs.publish || 'false' }}
+      version: ${{ steps.push.outputs.version }}
+    env:
+      BUMP: ${{ inputs.bump }}
+      EVENT: ${{ github.event_name }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      - name: Look for new yt-dlp / gallery-dl releases
+        id: engines
+        run: node scripts/check-engines.mjs
+
+      - name: Decide what to do
+        id: decide
+        run: |
+          set -euo pipefail
+          current="$(node -p "require('./package.json').version")"
+          go=false
+          bump=patch
+          if [ "$EVENT" = "schedule" ]; then
+            [ "${{ steps.engines.outputs.changed }}" = "true" ] && go=true
+          else
+            bump="${BUMP:-patch}"
+            go=true
+          fi
+          # "none": release the version that is already in package.json, unless it was released before.
+          if [ "$go" = "true" ] && [ "$bump" = "none" ] && git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
+            echo "v$current is already released; nothing to do."
+            go=false
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+          [ "$go" = "true" ] || echo "Nothing to release today."
+
+      - name: Verify everything
+        if: steps.decide.outputs.go == 'true'
+        run: |
+          npm run lint
+          npm run format:check
+          npm run typecheck
+          npm run build
+          npm test
+          npm run check:exports
+          npm run smoke:pack
+          node scripts/engine-smoke.mjs
+
+      - name: Bump version and changelog
+        if: steps.decide.outputs.go == 'true'
+        id: bump
+        env:
+          CHANGED: ${{ steps.engines.outputs.changed }}
+          YTDLP: ${{ steps.engines.outputs.ytdlp }}
+          GALLERYDL: ${{ steps.engines.outputs.gallerydl }}
+          CHOSEN: ${{ steps.decide.outputs.bump }}
+        run: |
+          set -euo pipefail
+          if [ "$CHOSEN" = "none" ]; then
+            version="$(node -p "require('./package.json').version")"
+          elif [ "$CHANGED" = "true" ]; then
+            version="$(node scripts/release-prepare.mjs "$CHOSEN" --note "Verified with yt-dlp $YTDLP and gallery-dl $GALLERYDL.")"
+          else
+            version="$(node scripts/release-prepare.mjs "$CHOSEN")"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Commit, tag and push
+        id: push
+        if: steps.decide.outputs.go == 'true'
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): v$VERSION"
+          fi
+          git tag "v$VERSION"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}" "v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue when the new engines break the tests
+        if: failure() && github.event_name == 'schedule'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', labels: 'auto-update',
+            });
+            if (open.length) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: open[0].number, body: `Still failing: ${run}`,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo, labels: ['auto-update'],
+                title: 'Nightly release stopped: checks failed with the newest yt-dlp / gallery-dl',
+                body: `A new yt-dlp or gallery-dl release is out, but the checks failed, so nothing was published.\n\n${run}\n\nUsers are not affected: the installed package keeps working with the engine versions it already has, and the engine updater only keeps a new binary after it runs.`,
+              });
+            }
+
+  publish:
+    name: Publish to npm
+    needs: prepare
+    if: >-
+      ${{ always() && needs.prepare.result != 'failure' && needs.prepare.result != 'cancelled' &&
+      (github.event_name == 'push' || needs.prepare.outputs.publish == 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    env:
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+      TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', needs.prepare.outputs.version) }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # npm 11.5.1+ is required for trusted publishing
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build
+
+      - name: Make sure the tag matches package.json
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match package.json version $version"; exit 1; }
+
+      - name: Already on npm?
+        id: exists
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if [ "$(npm view "$name@$version" version 2>/dev/null || true)" = "$version" ]; then
+            echo "$name@$version is already on npm; skipping publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish (trusted publishing, no token)
+        if: steps.exists.outputs.skip != 'true' && env.HAS_NPM_TOKEN != 'true'
+        run: npm publish --provenance --access public
+
+      - name: Publish (NPM_TOKEN secret)
+        if: steps.exists.outputs.skip != 'true' && env.HAS_NPM_TOKEN == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
+
+      - name: GitHub release
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists."
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag
+          fi

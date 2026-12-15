@@ -1,0 +1,166 @@
+{
+  "name": "streamfetch-dl",
+  "version": "1.0.0",
+  "description": "All-in-one media downloader for Node.js and the command line: videos, audio, playlists, subtitles and pictures from YouTube, TikTok, Instagram, X and 1,700+ more sites. Wraps yt-dlp and gallery-dl, updates them automatically, bundles ffmpeg. GIF maker, direct links, ready-made HTTP API. TypeScript, no Python.",
+  "keywords": [
+    "streamfetch",
+    "downloader",
+    "media-downloader",
+    "video-downloader",
+    "audio-downloader",
+    "image-downloader",
+    "youtube",
+    "youtube-downloader",
+    "youtube-dl",
+    "yt-dlp",
+    "ytdlp",
+    "youtube-to-mp3",
+    "youtube-to-mp4",
+    "mp3",
+    "mp4",
+    "gallery-dl",
+    "gallerydl",
+    "instagram-downloader",
+    "tiktok-downloader",
+    "twitter-downloader",
+    "facebook-downloader",
+    "reddit-downloader",
+    "pinterest-downloader",
+    "soundcloud",
+    "vimeo",
+    "twitch",
+    "bilibili",
+    "playlist",
+    "playlist-downloader",
+    "subtitles",
+    "thumbnail",
+    "gif",
+    "gif-maker",
+    "hls",
+    "dash",
+    "livestream",
+    "direct-link",
+    "ffmpeg",
+    "cli",
+    "api",
+    "http-api",
+    "discord-bot",
+    "telegram-bot",
+    "typescript",
+    "nodejs",
+    "auto-update"
+  ],
+  "license": "MIT",
+  "author": "rjdev-X",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rjdev-X/streamfetch-dl.git"
+  },
+  "homepage": "https://rjdev-x.github.io/streamfetch-dl/",
+  "bugs": {
+    "url": "https://github.com/rjdev-X/streamfetch-dl/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "server": [
+        "./dist/server.d.ts"
+      ]
+    }
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "streamfetch-dl": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:canary": "vitest run --config vitest.canary.config.ts",
+    "check:exports": "publint && attw --pack .",
+    "test:engines": "node scripts/engine-smoke.mjs",
+    "smoke:pack": "node scripts/smoke-pack.mjs",
+    "prepublishOnly": "node scripts/bundle-cookies.mjs --if-present cookies && npm run build && npm run check:exports",
+    "prepare": "node scripts/setup.mjs --on-install",
+    "bundle-cookies": "node scripts/bundle-cookies.mjs",
+    "setup": "node scripts/setup.mjs --force",
+    "start": "node scripts/setup.mjs --quiet --no-engine && node dist/cli.js"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0",
+    "cac": "^7.1.1",
+    "cli-progress": "^3.12.0",
+    "picocolors": "^1.1.1"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.3.0",
+    "undici": "^8.14.1"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@eslint/js": "^10.0.1",
+    "@types/cli-progress": "^3.11.6",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3",
+    "publint": "^0.3.25",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  },
+  "lint-staged": {
+    "*.{ts,js,mjs,cjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": "prettier --write"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "streamfetch-dl (interactive)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/dist/cli.js",
+      "preLaunchTask": "streamfetch-dl: setup (install + build + engine)",
+      "console": "integratedTerminal"
+    }
+  ]
+}

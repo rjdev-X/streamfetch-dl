@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "streamfetch-dl: setup (install + build + engine)",
+      "type": "npm",
+      "script": "setup",
+      "problemMatcher": []
+    },
+    { "label": "streamfetch-dl: start", "type": "npm", "script": "start", "problemMatcher": [] },
+    {
+      "label": "streamfetch-dl: test",
+      "type": "npm",
+      "script": "test",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

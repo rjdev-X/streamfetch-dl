@@ -1,0 +1,1459 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>streamfetch-dl: download video, audio and pictures from any site</title>
+    <meta
+      name="description"
+      content="streamfetch-dl downloads video, audio and pictures from YouTube, TikTok, Instagram and 1,700+ more sites. One npm package and command line tool that installs and updates yt-dlp, gallery-dl and ffmpeg for you."
+    />
+    <meta name="theme-color" content="#3a2dff" />
+    <link rel="canonical" href="https://rjdev-x.github.io/streamfetch-dl/" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="fonts/unbounded-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="fonts/hanken-grotesk-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="streamfetch-dl: paste a link, get the file" />
+    <meta
+      property="og:description"
+      content="Video, audio and pictures from 1,700+ sites. Command line, Node.js library and ready-made HTTP API. Keeps yt-dlp and gallery-dl up to date by itself."
+    />
+    <meta property="og:url" content="https://rjdev-x.github.io/streamfetch-dl/" />
+    <script>
+      // Set the theme before first paint so the page never flashes the wrong colours.
+      try {
+        var saved = localStorage.getItem('sf-theme');
+        if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "streamfetch-dl",
+        "description": "Video, audio and picture downloader for Node.js and the command line, built on yt-dlp and gallery-dl.",
+        "codeRepository": "https://github.com/rjdev-X/streamfetch-dl",
+        "programmingLanguage": "TypeScript",
+        "runtimePlatform": "Node.js",
+        "license": "https://opensource.org/licenses/MIT"
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="progress" aria-hidden="true"><div class="progress__bar" id="progress"></div></div>
+
+    <header class="bar">
+      <div class="wrap bar__inner">
+        <a class="brand" href="#top" aria-label="streamfetch-dl, back to top">
+          <svg class="brand__mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#3a2dff" />
+            <path
+              d="M32 14v24m0 0-10-10m10 10 10-10"
+              fill="none"
+              stroke="#fff"
+              stroke-width="6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path d="M16 48h32" stroke="#ff5aa8" stroke-width="6" stroke-linecap="round" />
+          </svg>
+          streamfetch-dl
+        </a>
+        <nav class="nav" aria-label="Sections" id="nav">
+          <a class="nav__link" href="#start">Start</a>
+          <a class="nav__link" href="#use">Use it</a>
+          <a class="nav__link" href="#range">What it saves</a>
+          <a class="nav__link" href="#recipes">Recipes</a>
+          <a class="nav__link" href="#updates">Updates</a>
+          <a class="nav__link" href="#cli">CLI</a>
+          <a class="nav__link" href="#api">API</a>
+          <a class="nav__link" href="#faq">FAQ</a>
+        </nav>
+        <div class="bar__tools">
+          <button class="btn btn--icon" type="button" id="theme" aria-label="Switch colour theme">
+            <svg
+              class="theme__sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4m11.4-11.4 1.4-1.4"
+              />
+            </svg>
+            <svg
+              class="theme__moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="wrap hero__grid">
+          <div>
+            <h1 class="hero__title">Paste a link. Get the file.</h1>
+            <p class="hero__lead">
+              streamfetch-dl saves video, audio and pictures from YouTube, TikTok, Instagram and 1,700+ other
+              sites. Use it from your terminal or inside your Node.js code. It installs and updates its own
+              tools, so there is nothing else to set up.
+            </p>
+
+            <div class="install" id="start" data-tabs>
+              <div class="tabs__list" role="tablist" aria-label="Package manager">
+                <button
+                  class="tab"
+                  role="tab"
+                  id="i-npm"
+                  aria-controls="p-npm"
+                  aria-selected="true"
+                  type="button"
+                >
+                  npm
+                </button>
+                <button
+                  class="tab"
+                  role="tab"
+                  id="i-pnpm"
+                  aria-controls="p-pnpm"
+                  aria-selected="false"
+                  tabindex="-1"
+                  type="button"
+                >
+                  pnpm
+                </button>
+                <button
+                  class="tab"
+                  role="tab"
+                  id="i-yarn"
+                  aria-controls="p-yarn"
+                  aria-selected="false"
+                  tabindex="-1"
+                  type="button"
+                >
+                  yarn
+                </button>
+                <button
+                  class="tab"
+                  role="tab"
+                  id="i-bun"
+                  aria-controls="p-bun"
+                  aria-selected="false"
+                  tabindex="-1"
+                  type="button"
+                >
+                  bun
+                </button>
+              </div>
+              <div class="tabs__panel" role="tabpanel" id="p-npm" aria-labelledby="i-npm">
+                <div class="install__row">
+                  <code class="install__cmd">npm install streamfetch-dl</code
+                  ><button class="copy" type="button" data-copy-text="npm install streamfetch-dl">
+                    Copy
+                  </button>
+                </div>
+              </div>
+              <div class="tabs__panel" role="tabpanel" id="p-pnpm" aria-labelledby="i-pnpm" hidden>
+                <div class="install__row">
+                  <code class="install__cmd">pnpm add streamfetch-dl</code
+                  ><button class="copy" type="button" data-copy-text="pnpm add streamfetch-dl">Copy</button>
+                </div>
+              </div>
+              <div class="tabs__panel" role="tabpanel" id="p-yarn" aria-labelledby="i-yarn" hidden>
+                <div class="install__row">
+                  <code class="install__cmd">yarn add streamfetch-dl</code
+                  ><button class="copy" type="button" data-copy-text="yarn add streamfetch-dl">Copy</button>
+                </div>
+              </div>
+              <div class="tabs__panel" role="tabpanel" id="p-bun" aria-labelledby="i-bun" hidden>
+                <div class="install__row">
+                  <code class="install__cmd">bun add streamfetch-dl</code
+                  ><button class="copy" type="button" data-copy-text="bun add streamfetch-dl">Copy</button>
+                </div>
+              </div>
+            </div>
+
+            <p class="hero__note">
+              Just want to try it? Run <code class="inline">npx streamfetch-dl &lt;link&gt;</code> and nothing
+              gets installed. Needs Node.js 22.12 or newer.
+            </p>
+            <div class="hero__cta">
+              <a class="btn btn--solid" href="#use">See how to use it</a>
+              <a class="btn" href="https://github.com/rjdev-X/streamfetch-dl">GitHub</a>
+              <a class="btn" href="https://www.npmjs.com/package/streamfetch-dl">npm</a>
+            </div>
+          </div>
+
+          <figure class="deck" style="margin: 0">
+            <figcaption class="deck__head">
+              <span>Sample session (illustrative output)</span>
+              <button class="btn btn--small" type="button" id="replay">Replay</button>
+            </figcaption>
+            <pre class="deck__screen" id="screen" aria-hidden="true"></pre>
+            <p class="sr-only">
+              A sample terminal session: download a video at 1080p, convert it to a 320k mp3, then save the
+              first five pictures of an image board.
+            </p>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section section--tint" id="use">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Pick how you want to use it</h2>
+            <p class="lead">
+              The same engine sits behind all of these. Start with the command line, move to code when you
+              need it, and turn it into a web API with one function.
+            </p>
+          </div>
+
+          <div class="ways" data-tabs>
+            <div class="tabs__list" role="tablist" aria-label="Ways to use streamfetch-dl">
+              <button
+                class="tab"
+                role="tab"
+                id="w-cli"
+                aria-controls="pw-cli"
+                aria-selected="true"
+                type="button"
+              >
+                Command line
+              </button>
+              <button
+                class="tab"
+                role="tab"
+                id="w-esm"
+                aria-controls="pw-esm"
+                aria-selected="false"
+                tabindex="-1"
+                type="button"
+              >
+                Node.js (ESM)
+              </button>
+              <button
+                class="tab"
+                role="tab"
+                id="w-cjs"
+                aria-controls="pw-cjs"
+                aria-selected="false"
+                tabindex="-1"
+                type="button"
+              >
+                CommonJS
+              </button>
+              <button
+                class="tab"
+                role="tab"
+                id="w-ts"
+                aria-controls="pw-ts"
+                aria-selected="false"
+                tabindex="-1"
+                type="button"
+              >
+                TypeScript
+              </button>
+              <button
+                class="tab"
+                role="tab"
+                id="w-http"
+                aria-controls="pw-http"
+                aria-selected="false"
+                tabindex="-1"
+                type="button"
+              >
+                HTTP API
+              </button>
+            </div>
+
+            <div class="tabs__panel ways__body" role="tabpanel" id="pw-cli" aria-labelledby="w-cli">
+              <div class="ways__text">
+                <p>
+                  Run it with a link and it picks the best quality, joins video and audio, and saves the file
+                  in the current folder. Run it with no link in a terminal and it asks you what to do.
+                </p>
+                <ul class="ticks">
+                  <li>Any quality from 144p to 8K, HDR and 60 fps included</li>
+                  <li>Audio as mp3, m4a, aac, opus, ogg, flac or wav</li>
+                  <li>Playlists, channels and albums in one command</li>
+                </ul>
+              </div>
+              <figure class="code code--padded" style="margin: 0">
+                <button class="copy" type="button" data-copy>Copy</button>
+                <pre class="code__pre" data-lang="sh"><code># best quality, saved in this folder
+npx streamfetch-dl https://youtu.be/jNQXAC9IVRw
+
+# 1080p, or just the sound as a 320k mp3
+streamfetch-dl &lt;link&gt; -q 1080p
+streamfetch-dl &lt;link&gt; -f mp3 -b 320k
+
+# subtitles, a clip, a whole playlist
+streamfetch-dl &lt;link&gt; --subs en,hi
+streamfetch-dl &lt;link&gt; --start 1:00 --end 2:30
+streamfetch-dl &lt;playlist-link&gt; --concurrency 3</code></pre>
+              </figure>
+            </div>
+
+            <div class="tabs__panel ways__body" role="tabpanel" id="pw-esm" aria-labelledby="w-esm" hidden>
+              <div class="ways__text">
+                <p>
+                  Create one <span class="inline">StreamFetch</span>, read a link, download what you want.
+                  Progress and warnings arrive as events.
+                </p>
+                <ul class="ticks">
+                  <li>
+                    Errors carry a <span class="inline">code</span> and a plain-language
+                    <span class="inline">hint</span>
+                  </li>
+                  <li>Every call accepts an <span class="inline">AbortSignal</span></li>
+                  <li>Call <span class="inline">close()</span> when you are done</li>
+                </ul>
+              </div>
+              <figure class="code code--padded" style="margin: 0">
+                <button class="copy" type="button" data-copy>Copy</button>
+                <pre
+                  class="code__pre"
+                  data-lang="js"
+                ><code>import { StreamFetch, formatBytes } from 'streamfetch-dl';
+
+const yt = await StreamFetch.create();
+const info = await yt.getInfo('https://youtu.be/jNQXAC9IVRw');
+console.log(info.title, info.qualities.map((q) =&gt; q.label));
+
+yt.on('progress', (p) =&gt; console.log(p.stage, p.percent.toFixed(0) + '%'));
+
+const video = await yt.download(info, { quality: '1080p', outputDir: './downloads' });
+console.log('Saved', video.path, formatBytes(video.sizeBytes));
+
+const song = await yt.download(info, { type: 'audio', audioFormat: 'mp3', outputDir: './downloads' });
+await yt.close();</code></pre>
+              </figure>
+            </div>
+
+            <div class="tabs__panel ways__body" role="tabpanel" id="pw-cjs" aria-labelledby="w-cjs" hidden>
+              <div class="ways__text">
+                <p>
+                  Older project with <span class="inline">require()</span>? The package ships a CommonJS build
+                  as well, so nothing needs converting.
+                </p>
+              </div>
+              <figure class="code code--padded" style="margin: 0">
+                <button class="copy" type="button" data-copy>Copy</button>
+                <pre class="code__pre" data-lang="js"><code>const { StreamFetch } = require('streamfetch-dl');
+
+(async () =&gt; {
+  const yt = await StreamFetch.create();
+  const song = await yt.download('https://youtu.be/jNQXAC9IVRw', {
+    type: 'audio',
+    audioFormat: 'mp3',
+    outputDir: './music',
+  });
+  console.log('Saved', song.path);
+  await yt.close();
+})();</code></pre>
+              </figure>
+            </div>
+
+            <div class="tabs__panel ways__body" role="tabpanel" id="pw-ts" aria-labelledby="w-ts" hidden>
+              <div class="ways__text">
+                <p>
+                  Types are included. Options, results and errors are all typed, so your editor completes
+                  quality names, formats and event payloads.
+                </p>
+              </div>
+              <figure class="code code--padded" style="margin: 0">
+                <button class="copy" type="button" data-copy>Copy</button>
+                <pre
+                  class="code__pre"
+                  data-lang="js"
+                ><code>import { StreamFetch, isStreamFetchError, type DownloadResult } from 'streamfetch-dl';
+
+const yt = await StreamFetch.create();
+
+try {
+  const result: DownloadResult = await yt.download('https://youtu.be/jNQXAC9IVRw', {
+    quality: '720p',
+    container: 'mp4',
+  });
+  console.log(result.path);
+} catch (error) {
+  if (isStreamFetchError(error)) console.error(error.code, error.message, error.hint);
+  else throw error;
+} finally {
+  await yt.close();
+}</code></pre>
+              </figure>
+            </div>
+
+            <div class="tabs__panel ways__body" role="tabpanel" id="pw-http" aria-labelledby="w-http" hidden>
+              <div class="ways__text">
+                <p>
+                  Building a website or an app that needs links, qualities or downloads?
+                  <span class="inline">streamfetch-dl/server</span> is a finished HTTP API. It checks input,
+                  blocks private addresses, and can require an API key.
+                </p>
+                <ul class="ticks">
+                  <li>
+                    <span class="inline">info</span>, <span class="inline">links</span>,
+                    <span class="inline">formats</span>, <span class="inline">raw</span>,
+                    <span class="inline">extract</span>, <span class="inline">search</span>,
+                    <span class="inline">images</span>, <span class="inline">stream</span>,
+                    <span class="inline">sites</span>
+                  </li>
+                  <li>Works with Express, Next.js API routes, Vercel and plain Node</li>
+                  <li>Run <span class="inline">npx streamfetch-dl init</span> to get a ready file</li>
+                </ul>
+              </div>
+              <figure class="code code--padded" style="margin: 0">
+                <button class="copy" type="button" data-copy>Copy</button>
+                <pre
+                  class="code__pre"
+                  data-lang="js"
+                ><code>import { createServer } from 'streamfetch-dl/server';
+
+createServer({
+  port: 3000,
+  apiKey: 'change-me',                       // ?key=... or x-api-key header
+  allowedHosts: ['youtube.com', 'youtu.be'], // only these sites
+});
+
+// GET /?action=info&amp;url=https://youtu.be/jNQXAC9IVRw
+// GET /?action=links&amp;url=...
+// GET /?action=stream&amp;url=...&amp;type=audio&amp;format=mp3</code></pre>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="range">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Every quality the site has</h2>
+            <p class="lead">
+              streamfetch-dl reads what a site actually offers and picks from that list. You can take the
+              best, choose a height, or save every format as its own file.
+            </p>
+          </div>
+          <div class="range">
+            <ol class="ladder is-armed" id="ladder" aria-label="Video heights from 144p to 8K">
+              <li class="ladder__row" style="--i: 0; --w: 3.3%">
+                <span class="ladder__label">144p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 1; --w: 5.6%">
+                <span class="ladder__label">240p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 2; --w: 8.3%">
+                <span class="ladder__label">360p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 3; --w: 11.1%">
+                <span class="ladder__label">480p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 4; --w: 16.7%">
+                <span class="ladder__label">720p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 5; --w: 25%">
+                <span class="ladder__label">1080p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 6; --w: 33.3%">
+                <span class="ladder__label">1440p</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row" style="--i: 7; --w: 50%">
+                <span class="ladder__label">4K</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+              <li class="ladder__row ladder__row--top" style="--i: 8; --w: 100%">
+                <span class="ladder__label">8K</span
+                ><span class="ladder__track"><span class="ladder__fill"></span></span>
+              </li>
+            </ol>
+
+            <div class="groups">
+              <div>
+                <h3 class="h3">Video</h3>
+                <ul class="chips">
+                  <li class="chip">mp4</li>
+                  <li class="chip">mkv</li>
+                  <li class="chip">webm</li>
+                  <li class="chip chip--soft">24–120 fps</li>
+                  <li class="chip chip--soft">HDR10</li>
+                  <li class="chip chip--soft">HLG</li>
+                  <li class="chip chip--soft">Dolby Vision</li>
+                  <li class="chip chip--soft">H.264</li>
+                  <li class="chip chip--soft">HEVC</li>
+                  <li class="chip chip--soft">VP9</li>
+                  <li class="chip chip--soft">AV1</li>
+                </ul>
+              </div>
+              <div>
+                <h3 class="h3">Audio</h3>
+                <ul class="chips">
+                  <li class="chip">mp3</li>
+                  <li class="chip">m4a</li>
+                  <li class="chip">aac</li>
+                  <li class="chip">opus</li>
+                  <li class="chip">ogg</li>
+                  <li class="chip">flac</li>
+                  <li class="chip">wav</li>
+                  <li class="chip chip--soft">original, no re-encode</li>
+                </ul>
+              </div>
+              <div>
+                <h3 class="h3">Pictures and GIFs</h3>
+                <ul class="chips">
+                  <li class="chip">jpg</li>
+                  <li class="chip">png</li>
+                  <li class="chip">webp</li>
+                  <li class="chip">gif</li>
+                  <li class="chip">bmp</li>
+                  <li class="chip chip--soft">galleries and boards</li>
+                  <li class="chip chip--soft">video to GIF</li>
+                  <li class="chip chip--soft">video frame</li>
+                </ul>
+              </div>
+              <div>
+                <h3 class="h3">Around the file</h3>
+                <ul class="chips">
+                  <li class="chip chip--soft">subtitles</li>
+                  <li class="chip chip--soft">thumbnails</li>
+                  <li class="chip chip--soft">chapters</li>
+                  <li class="chip chip--soft">trim a clip</li>
+                  <li class="chip chip--soft">live streams</li>
+                  <li class="chip chip--soft">playlists</li>
+                  <li class="chip chip--soft">direct links</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--tint" id="recipes">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Recipes you can paste</h2>
+            <p class="lead">
+              Swipe, use the arrows, or press the left and right keys while the row is focused.
+            </p>
+          </div>
+
+          <div class="slider" id="slider">
+            <div class="slider__tools">
+              <div class="slider__dots" id="dots" role="group" aria-label="Choose a recipe"></div>
+              <button class="btn btn--icon" type="button" id="prev" aria-label="Previous recipe">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m15 5-7 7 7 7" />
+                </svg>
+              </button>
+              <button class="btn btn--icon" type="button" id="next" aria-label="Next recipe">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 5 7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+            <ul class="slider__track" id="track" tabindex="0" aria-label="Recipes">
+              <li class="recipe" data-title="Express API">
+                <h3 class="h3">Add it to an Express app</h3>
+                <p class="recipe__text">
+                  Mount the ready-made handler on any route. Limit it to the sites you want.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>import express from 'express';
+import { createHandler } from 'streamfetch-dl/server';
+
+const app = express();
+app.use('/api/media', createHandler({
+  allowedHosts: ['youtube.com', 'youtu.be'],
+  maxConcurrent: 2,
+}));
+app.listen(3000);</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Next.js">
+                <h3 class="h3">A Next.js API route</h3>
+                <p class="recipe__text">
+                  Create <span class="inline">pages/api/media.js</span>. Large downloads need the response
+                  limit off.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>import { createHandler } from 'streamfetch-dl/server';
+
+export const config = { api: { responseLimit: false } };
+
+export default createHandler({
+  allowedHosts: ['youtube.com', 'youtu.be'],
+});</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Discord bot">
+                <h3 class="h3">A Discord music-file bot</h3>
+                <p class="recipe__text">Download the sound as mp3 and send it back as an attachment.</p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>import { StreamFetch } from 'streamfetch-dl';
+const yt = await StreamFetch.create();
+
+client.on('messageCreate', async (message) =&gt; {
+  const [command, link] = message.content.split(' ');
+  if (command !== '!mp3' || !link) return;
+  const song = await yt.download(link, {
+    type: 'audio',
+    audioFormat: 'mp3',
+    outputDir: './tmp',
+  });
+  await message.reply({ files: [song.path] });
+});</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Telegram bot">
+                <h3 class="h3">A Telegram bot</h3>
+                <p class="recipe__text">Same idea with grammY. Clean up the file after you send it.</p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>import { Bot, InputFile } from 'grammy';
+import { StreamFetch } from 'streamfetch-dl';
+import { rm } from 'node:fs/promises';
+
+const yt = await StreamFetch.create();
+const bot = new Bot(process.env.BOT_TOKEN);
+
+bot.on('message:text', async (ctx) =&gt; {
+  const song = await yt.download(ctx.message.text, { type: 'audio', audioFormat: 'mp3', outputDir: './tmp' });
+  await ctx.replyWithAudio(new InputFile(song.path));
+  await rm(song.path);
+});
+bot.start();</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Pictures">
+                <h3 class="h3">Save a whole picture board</h3>
+                <p class="recipe__text">
+                  Reddit, Pinterest, Pixiv, X and many more through gallery-dl. List first, or just download.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const list = await yt.images('https://www.reddit.com/r/EarthPorn/', { limit: 20 });
+console.log(list.items.map((i) =&gt; i.url));
+
+const saved = await yt.downloadImages('https://www.reddit.com/r/EarthPorn/', {
+  limit: 20,
+  outputDir: './pictures',
+});
+console.log(saved.count, 'pictures in', saved.dir);
+
+// Not sure if a link is a video or a gallery? Let it decide.
+await yt.downloadAny(link, { outputDir: './downloads' });</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="GIF maker">
+                <h3 class="h3">Turn a clip into a GIF</h3>
+                <p class="recipe__text">Make a looping GIF from any video file, or take one still frame.</p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>const gif = await yt.makeGif('./clip.mp4', {
+  start: '0:10',
+  duration: 4,
+  width: 480,
+  fps: 12,
+});
+
+const still = await yt.extractFrame('./clip.mp4', { at: '1:23', format: 'webp' });
+const small = await yt.convertImage(still.path, { format: 'jpg', width: 800, overwrite: true });</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Playlists">
+                <h3 class="h3">Archive a playlist</h3>
+                <p class="recipe__text">Several downloads at once. One failure does not stop the others.</p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const results = await yt.downloadMany([playlistLink], {
+  playlist: true,
+  playlistItems: '1:25',
+  concurrency: 3,
+  quality: '720p',
+  outputDir: './archive',
+  skipExisting: true,
+  onItemDone: (item) =&gt; console.log(item.ok ? 'saved' : 'failed', item.input),
+});</code></pre>
+                </figure>
+              </li>
+              <li class="recipe" data-title="Stream">
+                <h3 class="h3">Send audio straight to the browser</h3>
+                <p class="recipe__text">
+                  No temporary file: pipe one format into the response as it downloads.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>import http from 'node:http';
+import { StreamFetch } from 'streamfetch-dl';
+
+const yt = await StreamFetch.create();
+
+http.createServer(async (req, res) =&gt; {
+  const link = new URL(req.url, 'http://x').searchParams.get('url');
+  const audio = await yt.stream(link, { type: 'audio' });
+  res.setHeader('content-type', 'audio/' + audio.format.container);
+  audio.pipe(res);
+}).listen(3000);</code></pre>
+                </figure>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="updates">
+        <div class="wrap flow">
+          <div>
+            <div class="section__head" style="margin-bottom: 1.75rem">
+              <h2 class="h2">It keeps its own tools fresh</h2>
+              <p class="lead">
+                Sites change every week, and yt-dlp changes with them. streamfetch-dl follows yt-dlp and
+                gallery-dl for you, and never swaps in a build that does not run.
+              </p>
+            </div>
+            <ol class="steps">
+              <li class="steps__item">
+                <h3 class="h3">Checks once a day</h3>
+                <p>
+                  When your program starts and the last check is a day old, it asks GitHub for the newest
+                  yt-dlp and Codeberg for the newest gallery-dl.
+                </p>
+              </li>
+              <li class="steps__item">
+                <h3 class="h3">Downloads to a side file</h3>
+                <p>
+                  The new build is saved under a temporary name. yt-dlp is checked against its published
+                  SHA-256 sums. gallery-dl publishes none, so a local hash is recorded.
+                </p>
+              </li>
+              <li class="steps__item">
+                <h3 class="h3">Runs it before trusting it</h3>
+                <p>
+                  The new binary must start and report its version on your machine. If it does not, the old
+                  one stays.
+                </p>
+              </li>
+              <li class="steps__item">
+                <h3 class="h3">Swaps and keeps a backup</h3>
+                <p>The working version is kept next to the new one, so you can go back at any time.</p>
+              </li>
+              <li class="steps__item">
+                <h3 class="h3">Rolls back in one command</h3>
+                <p>If a new version breaks a site for you, return to the last one and carry on.</p>
+              </li>
+            </ol>
+          </div>
+          <div class="groups" style="gap: 1.25rem">
+            <figure class="code code--padded" style="margin: 0">
+              <button class="copy" type="button" data-copy>Copy</button>
+              <pre class="code__pre" data-lang="sh"><code># see which yt-dlp is in use, update, go back
+streamfetch-dl engine
+streamfetch-dl engine --update
+streamfetch-dl engine --rollback
+
+# the same for gallery-dl
+streamfetch-dl engine --gallery --update
+
+# check Node, ffmpeg, yt-dlp, gallery-dl
+streamfetch-dl doctor</code></pre>
+            </figure>
+            <figure class="code code--padded" style="margin: 0">
+              <button class="copy" type="button" data-copy>Copy</button>
+              <pre class="code__pre" data-lang="js"><code>const yt = await StreamFetch.create({
+  // 'daily' is the default. 'weekly' or false are allowed too.
+  ytdlpAutoUpdate: 'weekly',
+  // 'stable' (default), 'nightly' or 'master'
+  ytdlpChannel: 'stable',
+  // Or use your own copies instead:
+  // ytdlpPath: '/usr/local/bin/yt-dlp',
+  // gallerydlPath: '/usr/local/bin/gallery-dl',
+});</code></pre>
+            </figure>
+            <p class="lead" style="font-size: 1rem">
+              The package itself is rebuilt too. A nightly workflow looks for new engine releases, runs the
+              full test suite with them, and publishes a new version only when everything passes.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--tint" id="cli">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Command line reference</h2>
+            <p class="lead">
+              Type to filter. Press <span class="inline">/</span> to jump to the search box. Run
+              <span class="inline">streamfetch-dl --help</span> for every option.
+            </p>
+          </div>
+          <label class="search" for="cli-search">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <span class="sr-only">Filter commands</span>
+            <input
+              class="search__input"
+              id="cli-search"
+              type="search"
+              placeholder="Try: mp3, gif, playlist, cookies"
+              autocomplete="off"
+            />
+            <span class="search__hint" aria-hidden="true">/</span>
+          </label>
+          <div class="table-scroll">
+            <table class="table" id="cli-table">
+              <thead>
+                <tr>
+                  <th scope="col">Command</th>
+                  <th scope="col">What it does</th>
+                  <th scope="col">Example</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>&lt;link&gt;</code></td>
+                  <td>Download video at the best quality. With no link, a guided wizard starts.</td>
+                  <td><code>streamfetch-dl https://youtu.be/jNQXAC9IVRw -q 1080p</code></td>
+                </tr>
+                <tr>
+                  <td><code>-f, -b</code></td>
+                  <td>Audio only, in a format and bitrate: mp3, m4a, aac, opus, ogg, flac, wav.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; -f mp3 -b 320k</code></td>
+                </tr>
+                <tr>
+                  <td><code>--subs</code></td>
+                  <td>
+                    Subtitles for chosen languages. Add <code>--auto-subs</code> for generated captions,
+                    <code>--subs-mode embed</code> to put them inside the file.
+                  </td>
+                  <td><code>streamfetch-dl &lt;link&gt; --subs en,hi</code></td>
+                </tr>
+                <tr>
+                  <td><code>--start, --end</code></td>
+                  <td>Save only a part of the video.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; --start 1:00 --end 2:30</code></td>
+                </tr>
+                <tr>
+                  <td><code>--all-formats</code></td>
+                  <td>
+                    Save every format the site offers, each as its own original file.
+                    <code>--format-ids</code> picks some.
+                  </td>
+                  <td><code>streamfetch-dl &lt;link&gt; --format-ids 137,251</code></td>
+                </tr>
+                <tr>
+                  <td><code>--thumbnails</code></td>
+                  <td>Save the thumbnail instead. <code>--all-thumbnails</code> saves every size.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; --thumbnails</code></td>
+                </tr>
+                <tr>
+                  <td><code>--list, --json, --raw</code></td>
+                  <td>Show every quality and format, print JSON, or print everything yt-dlp found.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; --list</code></td>
+                </tr>
+                <tr>
+                  <td><code>--playlist</code></td>
+                  <td>Download a whole playlist, with chosen items and several at once.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; --playlist-items 1:10 --concurrency 3</code></td>
+                </tr>
+                <tr>
+                  <td><code>search</code></td>
+                  <td>Search YouTube or another site and list results.</td>
+                  <td><code>streamfetch-dl search lofi beats --site soundcloud -n 5</code></td>
+                </tr>
+                <tr>
+                  <td><code>sites</code></td>
+                  <td>List every site yt-dlp can read, with an optional filter.</td>
+                  <td><code>streamfetch-dl sites vimeo</code></td>
+                </tr>
+                <tr>
+                  <td><code>images</code></td>
+                  <td>Download or list the pictures of a gallery, profile, album or board.</td>
+                  <td><code>streamfetch-dl images &lt;link&gt; --limit 20 -o ./pics</code></td>
+                </tr>
+                <tr>
+                  <td><code>gif</code></td>
+                  <td>Turn part of a video file or link into a GIF.</td>
+                  <td><code>streamfetch-dl gif clip.mp4 --start 0:10 --duration 4</code></td>
+                </tr>
+                <tr>
+                  <td><code>frame</code></td>
+                  <td>Save one picture from a video.</td>
+                  <td><code>streamfetch-dl frame clip.mp4 --at 1:23 --to png</code></td>
+                </tr>
+                <tr>
+                  <td><code>convert</code></td>
+                  <td>Change a picture to jpg, png, webp, gif or bmp, and resize it.</td>
+                  <td><code>streamfetch-dl convert photo.png --to webp --width 1280</code></td>
+                </tr>
+                <tr>
+                  <td><code>links</code></td>
+                  <td>Print direct links to every video, audio and picture stream.</td>
+                  <td><code>streamfetch-dl links &lt;link&gt; --manifests</code></td>
+                </tr>
+                <tr>
+                  <td><code>tree</code></td>
+                  <td>Show what is inside a playlist, channel, album or profile.</td>
+                  <td><code>streamfetch-dl tree &lt;link&gt; --depth 1</code></td>
+                </tr>
+                <tr>
+                  <td><code>--cookies</code></td>
+                  <td>
+                    Use your own cookies.txt, or read cookies from a browser, for sites that need a login.
+                  </td>
+                  <td><code>streamfetch-dl &lt;link&gt; --cookies-from-browser chrome</code></td>
+                </tr>
+                <tr>
+                  <td><code>--proxy</code></td>
+                  <td>Send traffic through an HTTP, HTTPS or SOCKS proxy.</td>
+                  <td><code>streamfetch-dl &lt;link&gt; --proxy socks5://127.0.0.1:9050</code></td>
+                </tr>
+                <tr>
+                  <td><code>--native</code></td>
+                  <td>
+                    Hand the whole download to yt-dlp and use any of its features, such as SponsorBlock.
+                  </td>
+                  <td>
+                    <code
+                      >streamfetch-dl &lt;link&gt; --native --ytdlp-arg --sponsorblock-remove --ytdlp-arg
+                      sponsor</code
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>engine</code></td>
+                  <td>Show, update or roll back yt-dlp, or gallery-dl with <code>--gallery</code>.</td>
+                  <td><code>streamfetch-dl engine --update</code></td>
+                </tr>
+                <tr>
+                  <td><code>doctor</code></td>
+                  <td>
+                    Check Node, ffmpeg, yt-dlp, gallery-dl and your network. Attach the result to bug reports.
+                  </td>
+                  <td><code>streamfetch-dl doctor</code></td>
+                </tr>
+                <tr>
+                  <td><code>init</code></td>
+                  <td>Write a ready-to-run example script and HTTP server into your project.</td>
+                  <td><code>npx streamfetch-dl init</code></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="table__empty" id="cli-empty" hidden>
+              Nothing matches that. Try a shorter word, or run
+              <span class="inline">streamfetch-dl --help</span>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="api">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Library reference</h2>
+            <p class="lead">
+              Every method on <span class="inline">StreamFetch</span>. Open one to see how it is used. The
+              full option lists are in the
+              <a href="https://github.com/rjdev-X/streamfetch-dl/blob/main/docs/API.md">API guide</a>.
+            </p>
+          </div>
+          <div class="acc">
+            <details class="acc__item" open>
+              <summary class="acc__sum">
+                <span class="acc__sig">StreamFetch.create(options?)</span
+                ><span class="acc__note">start here</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Creates an instance and prepares yt-dlp and ffmpeg. Options cover cookies, proxy, cache
+                  folder, update behaviour, login, and your own binaries. Call
+                  <span class="inline">close()</span> when you are finished.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const yt = await StreamFetch.create({ proxy: 'http://127.0.0.1:8080', cacheDir: './.cache' });</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">getInfo(link)</span
+                ><span class="acc__note">title, qualities, formats</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Reads a link and returns the title, author, duration, thumbnails, subtitles, chapters, every
+                  format, and the list of qualities you can ask for.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>const info = await yt.getInfo(link);
+info.qualities;       // [{ label: '1080p', height: 1080, ... }]
+info.audioQualities;  // available audio formats</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">download(linkOrInfo, options?)</span
+                ><span class="acc__note">one file</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Downloads and merges one video, audio file or picture. It returns the path, size, chosen
+                  formats and any warnings. Options include <span class="inline">quality</span>,
+                  <span class="inline">type</span>, <span class="inline">audioFormat</span>,
+                  <span class="inline">container</span>, <span class="inline">outputDir</span>,
+                  <span class="inline">filename</span>, <span class="inline">range</span>,
+                  <span class="inline">subtitles</span>, <span class="inline">overwrite</span> and
+                  <span class="inline">skipExisting</span>.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>const clip = await yt.download(link, {
+  quality: '1080p',
+  range: { start: '1:00', end: '2:00' },
+  subtitles: { languages: ['en'] },
+  outputDir: './downloads',
+});</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">downloadMany(links, options?)</span
+                ><span class="acc__note">batches and playlists</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Runs several downloads with a limit on how many go at once. Results keep the order of the
+                  input, and a failed item does not stop the rest.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const results = await yt.downloadMany([a, b, c], { concurrency: 3, quality: '720p' });</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">stream(linkOrInfo, options?)</span
+                ><span class="acc__note">pipe, no temp file</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Returns a Node readable stream of one existing format, without ffmpeg. Separate video and
+                  audio tracks are not merged. The stream also carries <span class="inline">format</span> and
+                  <span class="inline">info</span>.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">getLinks(link, { manifests? })</span
+                ><span class="acc__note">direct URLs</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Sorts a video's direct links into picture plus sound, picture only, sound only and pictures.
+                  Cookies and login headers are removed. Most links are tied to the IP address that asked for
+                  them and expire after some hours, so download from the same machine.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre class="code__pre" data-lang="js"><code>const links = await yt.getLinks(link);
+links.video[0].url;   // best picture-only link
+links.audio[0].url;   // best sound-only link
+links.expiresAt;      // when the first link stops working</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">extract(link, { depth, items })</span
+                ><span class="acc__note">structure of a page</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Maps what is inside a playlist, channel, album or profile as a tree of groups and videos.
+                  Raise <span class="inline">depth</span> (up to 3) to open the groups inside, for example a
+                  channel's playlists and the videos in them.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const tree = await yt.extract(channelLink, { depth: 1 });
+console.log(tree.totals);   // { media: 120, groups: 6 }</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">search(words, { site, limit })</span
+                ><span class="acc__note">find videos</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Searches YouTube by default, or SoundCloud, Bilibili, Bandcamp and other sites. Results can
+                  go straight into <span class="inline">getInfo</span> or
+                  <span class="inline">download</span>.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">resolve(link) · sites() · getRawInfo(link)</span
+                ><span class="acc__note">inspect</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  <span class="inline">resolve</span> tells you whether a link is one video or a playlist.
+                  <span class="inline">sites</span> lists every site yt-dlp supports.
+                  <span class="inline">getRawInfo</span> returns everything yt-dlp found, untouched.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">images(link) · downloadImages(link) · downloadAny(link)</span
+                ><span class="acc__note">pictures</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  <span class="inline">images</span> lists a gallery's pictures with size, author and title
+                  where the site gives them. <span class="inline">downloadImages</span> saves them and reports
+                  which files are new and which were already there.
+                  <span class="inline">downloadAny</span> tries yt-dlp first and falls back to gallery-dl for
+                  picture pages.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>const out = await yt.downloadAny(link, { outputDir: './downloads' });
+if (out.kind === 'images') console.log(out.result.count, 'pictures');
+else console.log(out.result.path);</code></pre>
+                </figure>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">makeGif · extractFrame · convertImage</span
+                ><span class="acc__note">ffmpeg tools</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Make a looping GIF from part of a video, save one frame, or convert and resize a picture.
+                  Existing files are never replaced unless you pass
+                  <span class="inline">overwrite: true</span>.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">downloadFormats · downloadThumbnails</span
+                ><span class="acc__note">originals</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  <span class="inline">downloadFormats</span> saves every format, or the ones you choose, as
+                  separate original files. <span class="inline">downloadThumbnails</span> saves the best
+                  thumbnail or all sizes.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">getEngine · updateEngine · rollbackEngine</span
+                ><span class="acc__note">yt-dlp control</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  Read the version in use, update to the newest release, or go back to the previous one. The
+                  same three exist for gallery-dl as <span class="inline">getGalleryEngine</span>,
+                  <span class="inline">updateGalleryEngine</span> and
+                  <span class="inline">rollbackGalleryEngine</span>.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">
+                <span class="acc__sig">events and errors</span
+                ><span class="acc__note">progress, warnings</span>
+              </summary>
+              <div class="acc__body">
+                <p>
+                  The instance emits <span class="inline">progress</span>,
+                  <span class="inline">warning</span> and <span class="inline">retry</span>. Every failure is
+                  a <span class="inline">StreamFetchError</span> with a <span class="inline">code</span> such
+                  as <span class="inline">PRIVATE_VIDEO</span>, <span class="inline">AGE_RESTRICTED</span>,
+                  <span class="inline">REGION_BLOCKED</span>, <span class="inline">BOT_CHECK</span> or
+                  <span class="inline">UNSUPPORTED_URL</span>, and often a
+                  <span class="inline">hint</span> that says what to do.
+                </p>
+                <figure class="code code--padded" style="margin: 0">
+                  <button class="copy" type="button" data-copy>Copy</button>
+                  <pre
+                    class="code__pre"
+                    data-lang="js"
+                  ><code>yt.on('progress', (p) =&gt; console.log(p.stage, p.percent));
+yt.on('warning', (w) =&gt; console.warn(w.message));
+
+try { await yt.download(link); }
+catch (error) { if (isStreamFetchError(error)) console.log(error.code, error.hint); }</code></pre>
+                </figure>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--tint" id="faq">
+        <div class="wrap">
+          <div class="section__head">
+            <h2 class="h2">Questions people ask</h2>
+          </div>
+          <div class="acc">
+            <details class="acc__item">
+              <summary class="acc__sum">Do I need Python, yt-dlp or ffmpeg installed?</summary>
+              <div class="acc__body">
+                <p>
+                  No. On first use streamfetch-dl downloads yt-dlp, and gallery-dl when you ask for pictures.
+                  ffmpeg comes with the package. Everything is kept in a cache folder, so you can delete it at
+                  any time.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Which Node.js versions work?</summary>
+              <div class="acc__body">
+                <p>
+                  Node.js 22.12 or newer, on Windows, macOS and Linux. The package has ESM and CommonJS builds
+                  and includes TypeScript types.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Which sites are supported?</summary>
+              <div class="acc__body">
+                <p>
+                  Video and audio from every site yt-dlp supports, which is 1,700+. Run
+                  <span class="inline">streamfetch-dl sites</span> to see them. Picture galleries, boards and
+                  profiles come from gallery-dl. When yt-dlp does not know a link, streamfetch-dl tries
+                  gallery-dl automatically.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Pictures do not work on my Mac or ARM machine</summary>
+              <div class="acc__body">
+                <p>
+                  gallery-dl publishes ready-made builds for Windows and Linux x64 only. On other machines
+                  install it yourself, for example with <span class="inline">pip install gallery-dl</span>,
+                  and point to it with <span class="inline">--gallerydl-path</span> or the
+                  <span class="inline">gallerydlPath</span> option. Video and audio are not affected.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">YouTube says "Sign in to confirm you're not a bot"</summary>
+              <div class="acc__body">
+                <p>
+                  YouTube sometimes asks for proof that a person is watching, mostly from servers and shared
+                  networks. Export cookies from a browser where you are signed in and pass them with
+                  <span class="inline">--cookies cookies.txt</span>, or use
+                  <span class="inline">--cookies-from-browser chrome</span>. Use an account you can afford to
+                  lose access to, and respect the site's terms.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Can I run it on Vercel or another serverless host?</summary>
+              <div class="acc__body">
+                <p>
+                  It starts there, and falls back to a temporary cache folder on read-only systems. But every
+                  cold start downloads the tools again, and serverless time limits cut long downloads short. A
+                  small VPS or container is a much steadier home for downloads.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">How do I stop automatic updates or pin a version?</summary>
+              <div class="acc__body">
+                <p>
+                  Pass <span class="inline">ytdlpAutoUpdate: false</span> (CLI:
+                  <span class="inline">--no-auto-update</span>) to stop checking, or point to your own copy
+                  with <span class="inline">ytdlpPath</span> and <span class="inline">gallerydlPath</span>.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Does it remove DRM?</summary>
+              <div class="acc__body">
+                <p>
+                  No, never. Protected streams such as Netflix-style video are reported as
+                  <span class="inline">DRM_PROTECTED</span> and not downloaded.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Is it legal to use?</summary>
+              <div class="acc__body">
+                <p>
+                  Use it for content you own, public-domain or Creative Commons material, or where you have
+                  permission. Respect each site's terms of service and copyright law. streamfetch-dl is not
+                  affiliated with YouTube, Google or any supported site.
+                </p>
+              </div>
+            </details>
+            <details class="acc__item">
+              <summary class="acc__sum">Something broke. What do I send?</summary>
+              <div class="acc__body">
+                <p>
+                  Run <span class="inline">streamfetch-dl doctor</span> and attach its output to a
+                  <a href="https://github.com/rjdev-X/streamfetch-dl/issues">GitHub issue</a>, with the link
+                  that failed (if it is public) and the exact error message.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer__grid">
+        <div>
+          <p><strong>streamfetch-dl</strong> is open source under the MIT license.</p>
+          <p>
+            For personal use with content you own, public-domain or Creative Commons material, or where you
+            have permission. Powered by yt-dlp and gallery-dl; not affiliated with YouTube, Google or any
+            supported site.
+          </p>
+        </div>
+        <ul class="footer__links">
+          <li><a href="https://github.com/rjdev-X/streamfetch-dl">GitHub</a></li>
+          <li><a href="https://www.npmjs.com/package/streamfetch-dl">npm</a></li>
+          <li><a href="https://github.com/rjdev-X/streamfetch-dl/blob/main/docs/GUIDE.md">Guide</a></li>
+          <li>
+            <a href="https://github.com/rjdev-X/streamfetch-dl/blob/main/docs/TROUBLESHOOTING.md"
+              >Troubleshooting</a
+            >
+          </li>
+          <li><a href="https://github.com/rjdev-X/streamfetch-dl/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </div>
+    </footer>
+
+    <button class="top" id="top-btn" type="button" aria-label="Back to top">
+      <svg class="top__ring" viewBox="0 0 52 52" aria-hidden="true">
+        <circle class="top__track" cx="26" cy="26" r="23" />
+        <circle
+          class="top__value"
+          id="top-ring"
+          cx="26"
+          cy="26"
+          r="23"
+          stroke-dasharray="144.5"
+          stroke-dashoffset="144.5"
+        />
+      </svg>
+      <svg
+        class="top__arrow"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 19V5m0 0-6 6m6-6 6 6" />
+      </svg>
+    </button>
+    <div class="sr-only" id="live" role="status" aria-live="polite"></div>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>

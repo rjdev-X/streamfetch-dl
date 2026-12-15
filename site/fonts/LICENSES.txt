@@ -1,0 +1,6 @@
+Fonts in this folder are self-hosted from the Fontsource packages and are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org):
+
+- Unbounded (c) The Unbounded Project Authors
+- Hanken Grotesk (c) The Hanken Grotesk Project Authors
+- JetBrains Mono (c) 2020 The JetBrains Mono Project Authors

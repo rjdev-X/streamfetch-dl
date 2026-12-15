@@ -1,0 +1,41 @@
+/** Files written by `streamfetch-dl init`. Plain strings so they work from the bundled CLI. */
+
+export const INIT_EXAMPLE = [
+  '// node streamfetch-example.mjs <link>',
+  "import { StreamFetch, formatBytes, isStreamFetchError } from 'streamfetch-dl';",
+  '',
+  "const url = process.argv[2] ?? 'https://www.youtube.com/watch?v=jNQXAC9IVRw';",
+  'const yt = await StreamFetch.create(); // fetches yt-dlp + ffmpeg and keeps yt-dlp up to date',
+  '',
+  'try {',
+  '  const info = await yt.getInfo(url);',
+  "  console.log(info.title, '-', info.qualities.map((q) => q.label).join(', '));",
+  '',
+  "  yt.on('progress', (p) => process.stdout.write('\\r' + p.stage + ' ' + p.percent.toFixed(0) + '%   '));",
+  "  const video = await yt.download(info, { quality: '720p', outputDir: './downloads' });",
+  "  console.log('\\nSaved', video.path, formatBytes(video.sizeBytes));",
+  '',
+  "  const audio = await yt.download(info, { type: 'audio', audioFormat: 'mp3', outputDir: './downloads' });",
+  "  console.log('Saved', audio.path);",
+  '} catch (error) {',
+  "  if (isStreamFetchError(error)) console.error(error.code + ': ' + error.message + (error.hint ? '\\n-> ' + error.hint : ''));",
+  '  else throw error;',
+  '} finally {',
+  '  await yt.close();',
+  '}',
+  '',
+].join('\n');
+
+export const INIT_SERVER = [
+  '// node streamfetch-server.mjs   ->  http://localhost:3000/?action=info&url=<link>',
+  "import { createServer } from 'streamfetch-dl/server';",
+  '',
+  'createServer({',
+  '  port: 3000,',
+  "  // apiKey: 'change-me',                       // require ?key=... or an x-api-key header",
+  "  // allowedHosts: ['youtube.com', 'youtu.be'], // only these sites (recommended for a public server)",
+  '  // cors: true,                                // let browsers call it from another website',
+  '});',
+  "console.log('Ready: http://localhost:3000/?action=info&url=https://www.youtube.com/watch?v=jNQXAC9IVRw');",
+  '',
+].join('\n');
