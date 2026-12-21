@@ -9,11 +9,15 @@ import {
   buildCoverArgs,
   buildMergeArgs,
 } from '../../src/ffmpeg/commands.js';
-import { FFMPEG_ENV, resolveFfmpeg } from '../../src/ffmpeg/resolve.js';
+import { FFMPEG_ENV, ensureExecutable, ffmpegStaticPath, resolveFfmpeg } from '../../src/ffmpeg/resolve.js';
 import { runFfmpeg } from '../../src/ffmpeg/run.js';
 import { avStreams, generateClips, probe, testFfmpeg, type Clips } from '../helpers/media.js';
 
 const binary = await testFfmpeg();
+// The bundled binary is fetched by ffmpeg-static's install script, which `npm i --ignore-scripts`, a blocked download or a
+// proxy can skip. That is a broken checkout, not a code bug, so it only fails the build on CI.
+const bundledPath = await ffmpegStaticPath();
+const bundledPresent = Boolean(bundledPath && (await ensureExecutable(bundledPath)));
 const describeIfFfmpeg = binary ? describe : describe.skip;
 
 describe('resolveFfmpeg', () => {
@@ -33,10 +37,13 @@ describe('resolveFfmpeg', () => {
     expect(await resolveFfmpeg(undefined, { [FFMPEG_ENV]: binary })).toEqual({ path: binary, source: 'env' });
   });
 
-  it('finds the bundled ffmpeg-static binary by default', async () => {
-    const resolved = await resolveFfmpeg(undefined, { PATH: '' });
-    expect(resolved.source).toBe('ffmpeg-static');
-  });
+  it.skipIf(!bundledPresent && !process.env.CI)(
+    'finds the bundled ffmpeg-static binary by default',
+    async () => {
+      const resolved = await resolveFfmpeg(undefined, { PATH: '' });
+      expect(resolved.source).toBe('ffmpeg-static');
+    },
+  );
 });
 
 describeIfFfmpeg('ffmpeg service with the bundled binary', () => {
@@ -57,6 +64,31 @@ describeIfFfmpeg('ffmpeg service with the bundled binary', () => {
   });
 
   const target = (name: string) => path.join(out, name);
+
+  // Every HLS download is MPEG-TS. The static Linux build of ffmpeg used to crash (SIGSEGV) as soon as it read one,
+  // because of iconv; runFfmpeg() now runs it with GCONV_PATH pointing away from the host's gconv modules.
+  it('reads MPEG-TS, the format of HLS streams, without crashing', async () => {
+    const ts = target('stream.ts');
+    await runFfmpeg(ff, [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc=size=160x120:rate=10',
+      '-t',
+      '1',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-f',
+      'mpegts',
+      ts,
+    ]);
+    const mp4 = target('from-ts.mp4');
+    await runFfmpeg(ff, ['-y', '-i', ts, '-c', 'copy', '-f', 'mp4', '-movflags', '+faststart', mp4]);
+    expect(avStreams(await probe(ff, mp4))).toEqual(['h264']);
+  });
 
   it('merges H.264 + AAC into mp4 by stream copy, with progress', async () => {
     const percents: number[] = [];

@@ -5,6 +5,59 @@ automatic workflow list the engine versions they were tested with.
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-21
+
+### Added
+
+- **Automatic cookies for every site.** The cookie server can now hold logins for any site (Instagram, X, Facebook, TikTok,
+  Pinterest, Reddit, Twitch, Bilibili, Pixiv, LinkedIn or any other domain), several accounts each. streamfetch-dl asks the
+  server which sites it has logins for (`GET /api/sites`), matches the link's host, fetches that site's logins
+  (`GET /api/sessions?site=<id>`) and hands them to yt-dlp (`--cookies`) or gallery-dl (`--cookies`). A refused login
+  (bot check, login or age wall, HTTP 401) is reported to the server and the next login of that site is tried. Only the
+  site's name is sent to the server, never the link. Your own `cookies`, `cookiesFromBrowser`, `cookiesFile`,
+  `--anonymous` or `cookiesUrl: false` switch it off; servers from before this release keep working (YouTube only).
+- gallery-dl: `cookiesFromBrowser` option and `--cookies-from-browser` for `streamfetch-dl images`.
+
+### Fixed
+
+- The chunked downloader checks the clock again when its timer fires a millisecond before a `playableAt` preroll time has passed, so the first request can no longer go out a hair too early and earn a 403.
+- **YouTube answering with a video but no formats is recovered from.** With a logged-in session YouTube only uses clients that
+  need a solved player challenge, and an account in YouTube's SABR-only experiment (or with rotated cookies) gets no formats at
+  all. That is no error, so the session was never rotated and a long-running bot stayed on the broken login, failing every
+  download with "No downloadable formats were returned" while a fresh process (a serverless cold start) picked another login
+  and worked. streamfetch-dl now tries the next logins (up to 3), then a request without any login, reports the empty logins
+  to the cookie server (unless the warnings blame this machine) and goes login-free for 10 minutes.
+- **"No downloadable formats" says why.** `NoSuitableFormatError` and the new `VideoInfo.warnings` carry yt-dlp's warnings (no
+  JavaScript runtime, unsolved challenge, SABR-only login, PO token) with a matching hint instead of a generic one.
+- **gallery-dl login errors are explained.** Instagram's `401 Unauthorized` (and other login walls) used to surface as a
+  generic engine error with the hint "update the engine". They are now `AuthRequiredError`s that say the site wants a
+  signed-in account and how to provide cookies.
+- **Another site's login wall no longer burns your YouTube sessions.** When a non-YouTube link was refused (a private
+  Vimeo video, say), streamfetch-dl rotated the built-in YouTube sessions and reported them to the cookie server as
+  refused, which could get working sessions disabled. Built-in sessions are now only rotated and reported for YouTube links
+  (your own `cookies` list still rotates for any site).
+- **HLS / m3u8 downloads crashed on Linux.** The static ffmpeg that ffmpeg-static ships for Linux dies with a segmentation
+  fault when it reads MPEG-TS (every HLS stream) on current Ubuntu and Debian, because its iconv loads the host's gconv
+  modules. yt-dlp reported it as `Postprocessing: libpostproc 58.  1.100 / 58.  1.100`. streamfetch-dl now starts any
+  statically linked ffmpeg on Linux with `GCONV_PATH` pointing at nothing (also for the ffmpeg yt-dlp starts), which
+  avoids the crash. This also fixes the failing Linux jobs in CI. A new test reads MPEG-TS through the bundled ffmpeg.
+- Tests that need the bundled ffmpeg are skipped (not failed) on a machine where its download step never ran; CI still fails.
+- The nightly Canary workflow ran against YouTube from GitHub's datacenter addresses, which YouTube bot-checks, and its
+  issue-opening step had a syntax error. It now runs by hand only. Dependabot checks npm weekly instead of daily.
+- **Photo posts now download.** Pinterest pins (including `pin.it` short links) and Instagram photo and carousel posts
+  (including `instagram.com/share/...` links) have no video, so yt-dlp answers "success, no formats" or "this is a
+  playlist". Before, the command line offered "Video" and stopped, `getLinks()` returned empty lists and the HTTP API
+  refused the link. Such links are now recognised as pictures (`VideoInfo.pictureOnly`, `PlaylistInfo.hasPictures`) and
+  saved with gallery-dl. When gallery-dl is not available for the link (for example on macOS or ARM), the best
+  original picture yt-dlp found is saved instead (`source: 'thumbnail'` in the result, with a warning on the command line).
+- `download()` on a picture-only link now says so and points to `downloadAny()` / `downloadImages()` instead of failing
+  with a generic "no formats" error.
+- `getLinks().images` now also lists thumbnails and other pictures the site offers, and sets `pictureOnly: true` when the
+  page holds nothing else.
+- HTTP API: `?action=info` answers for playlists and picture posts too (`kind: 'video' | 'picture' | 'playlist'`) instead of
+  rejecting them, and `?action=images` falls back to the picture yt-dlp found.
+- The playlist error now names `downloadAny()` / `images()` as ways to handle picture carousels.
+
 ## 1.0.0 - 2026-12-14
 
 **First release as `streamfetch-dl`.** It continues the work of `@rjdev-x/ytdlp-core` (see "Earlier history" below) with a

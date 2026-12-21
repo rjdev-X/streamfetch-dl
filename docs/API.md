@@ -15,39 +15,54 @@ same work lazily. Every option is optional.
 
 Nothing needs to be configured for normal use: `StreamFetch.create()` works out of the box.
 
-| Option                            | Type                                 | Description                                                                                                               |
-| --------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `username` `password` `twoFactor` | `string`                             | Account login for sites that need one. Kept in a private temporary file, never on the command line.                       |
-| `videoPassword` / `netrc`         | `string` / `boolean`                 | Password-protected videos; `~/.netrc` credentials.                                                                        |
-| `proxy`                           | `string`                             | HTTP(S) or SOCKS proxy URL. yt-dlp honours both; streamfetch-dl's own thumbnail fetches use HTTP(S) proxies via `undici`. |
-| `location`                        | `string`                             | Country code (`'US'`) for geo-bypass via `X-Forwarded-For`.                                                               |
-| `impersonate`                     | `string`                             | Browser impersonation (`'chrome'`, `''` for any) for TLS-fingerprinting sites.                                            |
-| `ytdlpPath`                       | `string`                             | Explicit yt-dlp binary (never updated). Otherwise `STREAMFETCH_YTDLP_PATH`, the managed copy, then `PATH`.                |
-| `ytdlpAutoInstall`                | `boolean`                            | Download yt-dlp when none is found. Default `true`.                                                                       |
-| `ytdlpAutoUpdate`                 | `boolean \| 'daily' \| 'weekly'`     | Refresh the managed copy after a self-test, keeping the old one for rollback. Default `'daily'`; `false` turns it off.    |
-| `gallerydlPath`                   | `string`                             | Explicit gallery-dl binary (pictures). Otherwise `STREAMFETCH_GALLERYDL_PATH`, the managed copy, then `PATH`.             |
-| `gallerydlAutoInstall`            | `boolean`                            | Download gallery-dl from Codeberg when it is first needed. Default `true`.                                                |
-| `gallerydlAutoUpdate`             | `boolean \| 'daily' \| 'weekly'`     | Same rules as `ytdlpAutoUpdate`; follows it by default.                                                                   |
-| `cookies`                         | `string \| string[] \| false`        | Your own cookies.txt path or `Cookie` header. Skips the cookie server. `false` = no cookies at all.                       |
-| `cookiesUrl` `cookiesApiKey`      | `string \| false` / `string`         | Cookie server to fetch YouTube sessions from (`false` never contacts one), and its API key.                               |
-| `cookiesFromBrowser`              | `string`                             | Read cookies from an installed browser (`chrome`, `firefox:profile`, ...).                                                |
-| `ytdlpChannel`                    | `'stable' \| 'nightly' \| 'master'`  | Release channel. Default `stable` (or `STREAMFETCH_YTDLP_CHANNEL`).                                                       |
-| `engine`                          | `'auto' \| 'ytdlp' \| 'direct'`      | Download path; `auto` = yt-dlp, except with a custom `extractor`.                                                         |
-| `extractorArgs`                   | `Record<ie, Record<key, value>>`     | Any yt-dlp extractor args: `{ youtube: { player_client: ['tv', 'web'] } }`.                                               |
-| `clients` `poToken` `visitorData` | `string[]` / `string`                | YouTube shortcuts for the above (`po_token` accepts `web.gvs+TOKEN` or a bare web token).                                 |
-| `lang`                            | `string`                             | Interface language, e.g. `'en'` (YouTube).                                                                                |
-| `jsRuntime`                       | `string`                             | `name[:path]`. Default: the runtime streamfetch-dl runs on (Node, Bun or Deno).                                           |
-| `remoteComponents`                | `string[]`                           | yt-dlp `--remote-components` (`ejs:github`). Default none; the standalone build bundles what it needs.                    |
-| `ytdlpArgs`                       | `string[]`                           | Extra yt-dlp arguments for every run. Unchecked.                                                                          |
-| `useYtdlpConfig`                  | `boolean`                            | Also read the user's yt-dlp config files. Default `false` (reproducible runs).                                            |
-| `concurrentFragments` `rateLimit` | `number` / `string`                  | Parallel HLS/DASH fragments (default 4); per-process rate cap such as `'2M'`.                                             |
-| `ffmpegPath`                      | `string`                             | Explicit ffmpeg. Otherwise `STREAMFETCH_FFMPEG_PATH`, then ffmpeg-static, then `PATH`.                                    |
-| `requestPacing`                   | `{ maxConcurrent?, minIntervalMs? }` | Pacing of yt-dlp extractions. Default 2 in flight, 300 ms apart. A rate limit pauses the instance.                        |
-| `cacheDir`                        | `string \| false`                    | Where yt-dlp's cache and the managed binary live. Default: per-OS cache directory.                                        |
-| `tempDir`                         | `string`                             | Temporary download files and secrets. Default: the OS temp directory.                                                     |
-| `fetch`                           | `typeof fetch`                       | Custom fetch for thumbnails, the direct engine and the yt-dlp download.                                                   |
-| `logger`                          | `Logger`                             | `{ debug, info, warn, error }`. The library never writes to the console itself.                                           |
-| `extractor`                       | `Extractor`                          | Advanced: replaces the yt-dlp extraction engine (see below).                                                              |
+| Option                            | Type                                 | Description                                                                                                                           |
+| --------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `username` `password` `twoFactor` | `string`                             | Account login for sites that need one. Kept in a private temporary file, never on the command line.                                   |
+| `videoPassword` / `netrc`         | `string` / `boolean`                 | Password-protected videos; `~/.netrc` credentials.                                                                                    |
+| `proxy`                           | `string`                             | HTTP(S) or SOCKS proxy URL. yt-dlp honours both; streamfetch-dl's own thumbnail fetches use HTTP(S) proxies via `undici`.             |
+| `location`                        | `string`                             | Country code (`'US'`) for geo-bypass via `X-Forwarded-For`.                                                                           |
+| `impersonate`                     | `string`                             | Browser impersonation (`'chrome'`, `''` for any) for TLS-fingerprinting sites.                                                        |
+| `ytdlpPath`                       | `string`                             | Explicit yt-dlp binary (never updated). Otherwise `STREAMFETCH_YTDLP_PATH`, the managed copy, then `PATH`.                            |
+| `ytdlpAutoInstall`                | `boolean`                            | Download yt-dlp when none is found. Default `true`.                                                                                   |
+| `ytdlpAutoUpdate`                 | `boolean \| 'daily' \| 'weekly'`     | Refresh the managed copy after a self-test, keeping the old one for rollback. Default `'daily'`; `false` turns it off.                |
+| `gallerydlPath`                   | `string`                             | Explicit gallery-dl binary (pictures). Otherwise `STREAMFETCH_GALLERYDL_PATH`, the managed copy, then `PATH`.                         |
+| `gallerydlAutoInstall`            | `boolean`                            | Download gallery-dl from Codeberg when it is first needed. Default `true`.                                                            |
+| `gallerydlAutoUpdate`             | `boolean \| 'daily' \| 'weekly'`     | Same rules as `ytdlpAutoUpdate`; follows it by default.                                                                               |
+| `cookies`                         | `string \| string[] \| false`        | Your own cookies.txt path or `Cookie` header. Skips the cookie server. `false` = no cookies at all.                                   |
+| `cookiesUrl` `cookiesApiKey`      | `string \| false` / `string`         | Cookie server to fetch logins from: YouTube, plus Instagram, X, ... picked by the link (`false` never contacts one), and its API key. |
+| `cookiesFromBrowser`              | `string`                             | Read cookies from an installed browser (`chrome`, `firefox:profile`, ...).                                                            |
+| `ytdlpChannel`                    | `'stable' \| 'nightly' \| 'master'`  | Release channel. Default `stable` (or `STREAMFETCH_YTDLP_CHANNEL`).                                                                   |
+| `engine`                          | `'auto' \| 'ytdlp' \| 'direct'`      | Download path; `auto` = yt-dlp, except with a custom `extractor`.                                                                     |
+| `extractorArgs`                   | `Record<ie, Record<key, value>>`     | Any yt-dlp extractor args: `{ youtube: { player_client: ['tv', 'web'] } }`.                                                           |
+| `clients` `poToken` `visitorData` | `string[]` / `string`                | YouTube shortcuts for the above (`po_token` accepts `web.gvs+TOKEN` or a bare web token).                                             |
+| `lang`                            | `string`                             | Interface language, e.g. `'en'` (YouTube).                                                                                            |
+| `jsRuntime`                       | `string`                             | `name[:path]`. Default: the runtime streamfetch-dl runs on (Node, Bun or Deno).                                                       |
+| `remoteComponents`                | `string[]`                           | yt-dlp `--remote-components` (`ejs:github`). Default none; the standalone build bundles what it needs.                                |
+| `ytdlpArgs`                       | `string[]`                           | Extra yt-dlp arguments for every run. Unchecked.                                                                                      |
+| `useYtdlpConfig`                  | `boolean`                            | Also read the user's yt-dlp config files. Default `false` (reproducible runs).                                                        |
+| `concurrentFragments` `rateLimit` | `number` / `string`                  | Parallel HLS/DASH fragments (default 4); per-process rate cap such as `'2M'`.                                                         |
+| `ffmpegPath`                      | `string`                             | Explicit ffmpeg. Otherwise `STREAMFETCH_FFMPEG_PATH`, then ffmpeg-static, then `PATH`.                                                |
+| `requestPacing`                   | `{ maxConcurrent?, minIntervalMs? }` | Pacing of yt-dlp extractions. Default 2 in flight, 300 ms apart. A rate limit pauses the instance.                                    |
+| `cacheDir`                        | `string \| false`                    | Where yt-dlp's cache and the managed binary live. Default: per-OS cache directory.                                                    |
+| `tempDir`                         | `string`                             | Temporary download files and secrets. Default: the OS temp directory.                                                                 |
+| `fetch`                           | `typeof fetch`                       | Custom fetch for thumbnails, the direct engine and the yt-dlp download.                                                               |
+| `logger`                          | `Logger`                             | `{ debug, info, warn, error }`. The library never writes to the console itself.                                                       |
+| `extractor`                       | `Extractor`                          | Advanced: replaces the yt-dlp extraction engine (see below).                                                                          |
+
+### Cookies: your own, or the cookie server's
+
+By default streamfetch-dl takes its logins from a cookie server (`cookiesUrl`), so you add no cookies yourself:
+
+- **YouTube links** use the server's YouTube sessions (bundled sessions if it is unreachable).
+- **Links on any other site** use the server's login for that site, if it has one: it asks `GET <url>/api/sites` which sites
+  it has logins for and which hosts belong to them, then fetches that site's logins with `GET <url>/api/sessions?site=<id>`.
+  They go to yt-dlp and gallery-dl as a cookies file. Only the site's id is sent, never the link.
+- A login the site refuses (bot check, login or age wall, HTTP 401) is reported (`POST <url>/api/report`) and the next login of
+  that site is tried. Responses are cached for five minutes.
+- Servers from before this feature answer `/api/sites` with 404: streamfetch-dl then uses YouTube sessions only.
+
+`cookies` (a path, a `Cookie` header or a list), `cookiesFromBrowser`, `cookies: false` and `cookiesUrl: false` switch the
+server off; `cookiesFile` / `cookiesFromBrowser` on a single `images()` call replace the server's login for that call.
 
 ## Methods
 
@@ -60,6 +75,11 @@ DRM formats and storyboards are already removed. It also returns:
 - `qualities`: one entry per `(resolution, fps, dynamic range)`, best first, e.g.
   `{ label: '2160p60 HDR10', height: 2160, fps: 60, hdr: true, dynamicRange: 'HDR10', codecs: ['av01','vp9'], formatIds, estSizeBytes }`.
 - `audioQualities`: audio streams, best first, e.g. `{ label: '133kbps opus', id: '251', … }`.
+- `pictureOnly`: `true` when the page has no video or audio, only pictures (a Pinterest pin, for example). The pictures are in
+  `thumbnails`; use `downloadAny()` or `downloadImages()` to save them.
+- `warnings`: yt-dlp's warnings from extracting this link, present only when there were some. When a video has no formats they say
+  why (no JavaScript runtime, an unsolved YouTube challenge, a login that only gets SABR streams); the `NO_SUITABLE_FORMAT`
+  error repeats them.
 
 Each `MediaFormat` has `id` (yt-dlp `format_id`), `protocol` (`https`, `m3u8_native`, `http_dash_segments`, …),
 `container`, `vcodec`/`acodec`, `width`/`height`/`fps`, `dynamicRange`, `bitrate`, `contentLength`, `audioTrack`, and
@@ -71,7 +91,8 @@ yt-dlp's complete info dict (every field the site offers: `formats`, `subtitles`
 
 ### `resolve(urlOrId, { playlist?, items?, signal? }) → Promise<ResolvedTarget>`
 
-One request that answers "video or playlist?": `{ kind: 'video', info }` or `{ kind: 'playlist', playlist }`.
+One request that answers "video or playlist?": `{ kind: 'video', info }` or `{ kind: 'playlist', playlist }`. A playlist whose
+entries are photos (an Instagram carousel) has `playlist.hasPictures === true`.
 
 ### `getPlaylist(urlOrId, { items?, signal? }) → Promise<PlaylistInfo>`
 
@@ -148,7 +169,8 @@ Saves the best thumbnail, or every size and format the site lists with `all: tru
 
 Direct links to every stream, without downloading anything: `{ id, title, durationSec, combined, video, audio, images,
 manifests, expiresAt?, note }`. `combined` holds picture and sound together (usually capped at 720p on YouTube), `video` is
-picture only (pair it with an `audio` link for HD), `images` are thumbnails and other pictures. Each item has `url`, a
+picture only (pair it with an `audio` link for HD), `images` are picture files and thumbnails (for a photo post such as a
+Pinterest pin they are the pictures themselves and `pictureOnly` is `true`). Each item has `url`, a
 readable `label`, `container`, sizes and codecs, and the `headers` the site wants. **Cookies and authorization headers are
 never included.** `manifests: true` adds HLS/DASH playlists. Most sites tie links to the IP address that asked and expire
 them (`expiresAt`, epoch ms), so use them from the same machine, soon.
@@ -169,21 +191,28 @@ served** with `download(link)`; `type: 'image'` forces it. `MediaFormat.kind` is
 Photo posts, boards, albums and profiles (Instagram posts, Reddit galleries, Pinterest, Flickr, Pixiv, ...) go through
 [gallery-dl](https://github.com/mikf/gallery-dl), which is installed on first use and kept up to date like yt-dlp.
 
-#### `images(url, { range?, limit?, sleep?, cookiesFile?, signal? }) → Promise<ImageList>`
+#### `images(url, { range?, limit?, sleep?, cookiesFile?, cookiesFromBrowser?, signal? }) → Promise<ImageList>`
 
 Lists what is there without downloading: `{ items, queued, category?, subcategory? }`. Each `ImageItem` has `url`, `index`
 (from 1), `filename`, `extension`, `width?`, `height?`, `category`, `subcategory`, `title?`, `author?`, `id?` and `raw`.
-`range` is gallery-dl syntax (`1-10`, `5`, `3-`, `1,4,9-12`), `limit` stops after N files.
+`range` is gallery-dl syntax (`1-10`, `5`, `3-`, `1,4,9-12`), `limit` stops after N files. Sites that only show pictures to a
+signed-in account (Instagram, ...) use the login your cookie server has for that site automatically; `cookiesFile` (a Netscape
+cookies.txt) or `cookiesFromBrowser` (`firefox`, `chrome:Profile 1`) replace it. Without any login the call fails with an
+`AuthRequiredError` that explains how to provide one. When gallery-dl does not know the
+link or cannot run here, but yt-dlp found a picture (Pinterest pins, Instagram photo posts), you get that picture
+(`raw.source === 'yt-dlp'`).
 
-#### `downloadImages(url, { outputDir?, filename?, overwrite?, onFile?, ...images options }) → Promise<{ files, skipped, dir, count }>`
+#### `downloadImages(url, { outputDir?, filename?, overwrite?, onFile?, ...images options }) → Promise<{ files, skipped, dir, count, source? }>`
 
-Saves the pictures. `files` are the ones written now, `skipped` the ones that were already there (add `overwrite: true` to replace them), `count` is `files.length`. `filename` is a
-gallery-dl format such as `{id}_{num}.{extension}`. `onFile(path, index)` is called after each file.
+Saves the pictures (with the cookie server's login for the site when there is one, see "Cookies"). `files` are the ones written now, `skipped` the ones that were already there (add `overwrite: true` to replace them), `count` is `files.length`. `filename` is a
+gallery-dl format such as `{id}_{num}.{extension}`. `onFile(path, index)` is called after each file. `source` is `'gallery-dl'`, or `'thumbnail'` when only the best original
+picture yt-dlp found could be saved (gallery-dl unavailable for that link).
 
 #### `downloadAny(url, options?) → Promise<{ kind: 'media', result } | { kind: 'images', result }>`
 
-One call for "whatever this link is". Tries yt-dlp; when yt-dlp does not know the link (or has no format), it falls back
-to gallery-dl. If gallery-dl does not know it either, you get yt-dlp's original error. `options` are the `download`
+One call for "whatever this link is". Looks at the link with yt-dlp first; when yt-dlp does not know it, finds no format,
+or sees only pictures (`pictureOnly` videos such as Pinterest pins, playlists with `hasPictures` such as Instagram photo
+carousels), it uses gallery-dl. If gallery-dl does not know it either, you get yt-dlp's original error. `options` are the `download`
 options, plus `images: { ...downloadImages options }` for the gallery case.
 
 #### `makeGif(input, { start?, duration?, fps?, width?, loop?, output?, overwrite?, onProgress? }) → Promise<{ path, sizeBytes }>`
@@ -277,7 +306,7 @@ export default createHandler({ apiKey: 'change-me' }); // Next.js pages/api/medi
 | `onError`       | stderr            | Called with unexpected errors (anything that is not a streamfetch-dl error).                          |
 | `port`, `host`  | `3000`, `0.0.0.0` | `createServer` only.                                                                                  |
 
-Actions (`GET ?action=...`): `info`, `links` (`manifests=1`), `formats`, `raw`, `extract` (`depth`, `items`), `search`
+Actions (`GET ?action=...`): `info` (`kind` is `video`, `picture` or `playlist`), `links` (`manifests=1`), `formats`, `raw`, `extract` (`depth`, `items`), `search`
 (`q`, `site`, `limit`), `images` (`limit`, `range`), `stream` (`type`, `quality`, `format`) and `sites` (`filter`).
 
 Visiting the API without `action` returns a short help. The server accepts only `http`/`https` links, refuses private and

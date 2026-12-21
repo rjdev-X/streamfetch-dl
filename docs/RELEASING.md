@@ -72,13 +72,17 @@ for the permissions it needs itself, but an organization policy can restrict the
   `image-downloader`, `media-downloader`, `downloader`, `nodejs`, `typescript`, `cli`, `ffmpeg`, `mp3`, `tiktok-downloader`,
   `instagram-downloader`, `twitter-downloader`, `discord-bot`, `telegram-bot`, `npm-package`, `api`.
 - **About → Website:** `https://rjdev-x.github.io/streamfetch-dl/`.
-- Upload `docs/assets/banner.svg` or a PNG export of it as the social preview (Settings → General).
+- **Settings → General → Social preview → Upload an image:** `docs/assets/social-preview.png` (1280×640). This is the picture
+  shown when the link is shared on WhatsApp, X, Discord and so on. (GitHub accepts PNG, JPG and GIF here, not SVG.)
 
-## Shipping the first release (1.0.0)
+## Shipping the next release (1.0.1)
 
-The code is already at version `1.0.0` and you published it by hand in step 2. If you want the workflow to create the
-GitHub release and tag for it too, run **Actions → Release → Run workflow** with **bump: none**. It tests everything,
-tags `v1.0.0`, sees that npm already has the version, skips the publish and creates the GitHub release.
+The code is already at version `1.0.1` (`1.0.0` is what npm has). Publish it by hand, or let the workflow do it:
+
+- **By hand:** `npm run build && npm publish`, then `git tag v1.0.1 && git push --tags`.
+- **With the workflow:** run **Actions → Release → Run workflow** with **bump: none**. It tests everything, tags `v1.0.1`,
+  publishes to npm and creates the GitHub release. Do not pick `patch` here: the version is already bumped, so `patch`
+  would publish `1.0.2` and leave `1.0.1` unused.
 
 ## Everyday use
 

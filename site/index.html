@@ -1203,8 +1203,8 @@ console.log(tree.totals);   // { media: 120, groups: 6 }</code></pre>
                   <span class="inline">images</span> lists a gallery's pictures with size, author and title
                   where the site gives them. <span class="inline">downloadImages</span> saves them and reports
                   which files are new and which were already there.
-                  <span class="inline">downloadAny</span> tries yt-dlp first and falls back to gallery-dl for
-                  picture pages.
+                  <span class="inline">downloadAny</span> looks at the link and uses gallery-dl for picture
+                  pages such as Pinterest pins and Instagram photo posts.
                 </p>
                 <figure class="code code--padded" style="margin: 0">
                   <button class="copy" type="button" data-copy>Copy</button>

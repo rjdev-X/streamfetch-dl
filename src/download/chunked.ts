@@ -120,8 +120,10 @@ export async function* fetchMediaChunks(
   while (total === undefined || offset < total) {
     if (signal?.aborted) throw toAbortError(signal);
     // Asking earlier only earns a 403, and the refresh that follows starts a new preroll.
-    const untilPlayable = (playableAt ?? 0) - Date.now();
-    if (untilPlayable > 0) await sleep(untilPlayable, signal);
+    // A timer can fire a millisecond before the wall clock gets there, so check again until it really has.
+    for (let wait = (playableAt ?? 0) - Date.now(); wait > 0; wait = (playableAt ?? 0) - Date.now()) {
+      await sleep(wait, signal);
+    }
     const end = total === undefined ? offset + chunkSize - 1 : Math.min(offset + chunkSize, total) - 1;
     const requestController = new AbortController();
     const requestSignal = signal

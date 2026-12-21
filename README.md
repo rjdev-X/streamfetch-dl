@@ -227,7 +227,7 @@ try {
 | `resolve(link)` / `getPlaylist(link)`           | One video or a playlist? List what is in a playlist.                                 |
 | `sites()` / `getRawInfo(link)`                  | Every supported site / everything yt-dlp found, untouched.                           |
 | `images(link)` / `downloadImages(link)`         | List or save the pictures of a gallery, board or profile.                            |
-| `downloadAny(link)`                             | Video, audio or pictures: tries yt-dlp, falls back to gallery-dl.                    |
+| `downloadAny(link)`                             | Video, audio or pictures: picks yt-dlp or gallery-dl by looking at the link.         |
 | `makeGif` / `extractFrame` / `convertImage`     | GIF from a video, one frame, convert and resize a picture.                           |
 | `getEngine` / `updateEngine` / `rollbackEngine` | Control yt-dlp. The same three exist for gallery-dl as `getGalleryEngine` and so on. |
 | `close()`                                       | Removes temporary files.                                                             |
@@ -265,8 +265,10 @@ If the quality you ask for does not exist, the next lower one is used (add `stri
 Pictures come from [gallery-dl](https://github.com/mikf/gallery-dl): Reddit, Pinterest, Pixiv, X, Flickr, Imgur, art sites and hundreds more. You do not have to think about which engine to use:
 
 ```js
-await yt.downloadAny(link, { outputDir: './downloads' }); // yt-dlp first, gallery-dl when yt-dlp does not know the link
+await yt.downloadAny(link, { outputDir: './downloads' }); // video, audio or pictures: it looks at the link and picks the right engine
 ```
+
+Pinterest pins, Instagram photo posts and carousels, and other links that hold only pictures are saved with gallery-dl. If gallery-dl cannot run for the link, the best original picture is saved instead (`result.source === 'thumbnail'`).
 
 ```js
 const list = await yt.images('https://www.reddit.com/r/EarthPorn/', { limit: 20 }); // look first
@@ -308,17 +310,17 @@ createServer({
 
 Already have a server? `app.use('/api/media', createHandler({ ... }))` (Express), or `export default createHandler({ ... })` in a Next.js `pages/api` file. `npx streamfetch-dl init` writes a working example.
 
-| Call                                              | You get                                                |
-| ------------------------------------------------- | ------------------------------------------------------ |
-| `?action=info&url=<link>`                         | Title, thumbnail, duration and the available qualities |
-| `?action=links&url=<link>` (+ `&manifests=1`)     | Direct links, best first                               |
-| `?action=formats&url=<link>`                      | Every format with all its details                      |
-| `?action=raw&url=<link>`                          | The complete data yt-dlp found                         |
-| `?action=extract&url=<link>&depth=1&items=1:10`   | Structure of a playlist, channel or album              |
-| `?action=search&q=lofi&site=youtube&limit=10`     | Search results                                         |
-| `?action=images&url=<link>&limit=20`              | Pictures of a gallery                                  |
-| `?action=stream&url=<link>&type=audio&format=mp3` | The file itself, as a download                         |
-| `?action=sites&filter=vimeo`                      | Supported sites                                        |
+| Call                                              | You get                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `?action=info&url=<link>`                         | Title, thumbnail, duration and qualities (`kind`: video, picture or playlist) |
+| `?action=links&url=<link>` (+ `&manifests=1`)     | Direct links, best first                                                      |
+| `?action=formats&url=<link>`                      | Every format with all its details                                             |
+| `?action=raw&url=<link>`                          | The complete data yt-dlp found                                                |
+| `?action=extract&url=<link>&depth=1&items=1:10`   | Structure of a playlist, channel or album                                     |
+| `?action=search&q=lofi&site=youtube&limit=10`     | Search results                                                                |
+| `?action=images&url=<link>&limit=20`              | Pictures of a gallery                                                         |
+| `?action=stream&url=<link>&type=audio&format=mp3` | The file itself, as a download                                                |
+| `?action=sites&filter=vimeo`                      | Supported sites                                                               |
 
 <p align="right"><a href="#top">⬆ back to top</a></p>
 
@@ -435,28 +437,37 @@ More recipes and the live docs: **[rjdev-x.github.io/streamfetch-dl](https://rjd
 <details>
 <summary><b>Options for <code>StreamFetch.create</code></b></summary>
 
-| Option                        | Meaning                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------- |
-| `proxy`                       | HTTP, HTTPS or SOCKS proxy, e.g. `socks5://host:1080`.                          |
-| `location`                    | Pretend to be in a country (region-locked videos), like `'US'`.                 |
-| `username`, `password`        | Log in on sites that need an account.                                           |
-| `videoPassword`               | Password for protected videos (for example on Vimeo).                           |
-| `ffmpegPath`                  | Use your own ffmpeg instead of the bundled one.                                 |
-| `ytdlpPath`, `gallerydlPath`  | Use your own yt-dlp / gallery-dl instead of the managed copies.                 |
-| `ytdlpChannel`                | `'stable'` (default), `'nightly'` or `'master'`.                                |
-| `ytdlpAutoUpdate`             | `'daily'` (default), `'weekly'` or `false`. gallery-dl follows it by default.   |
-| `gallerydlAutoInstall`        | Set `false` to never download gallery-dl.                                       |
-| `tempDir`, `cacheDir`         | Where temporary files and the cache go (`cacheDir: false` keeps nothing).       |
-| `logger`                      | Your own logger with `debug`, `info`, `warn`, `error`.                          |
-| `cookies`                     | Your own cookies.txt path, `Cookie` header, or a list. Skips the cookie server. |
-| `cookiesUrl`, `cookiesApiKey` | Cookie server to fetch YouTube sessions from (or `false`), and its API key.     |
+| Option                        | Meaning                                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `proxy`                       | HTTP, HTTPS or SOCKS proxy, e.g. `socks5://host:1080`.                                     |
+| `location`                    | Pretend to be in a country (region-locked videos), like `'US'`.                            |
+| `username`, `password`        | Log in on sites that need an account.                                                      |
+| `videoPassword`               | Password for protected videos (for example on Vimeo).                                      |
+| `ffmpegPath`                  | Use your own ffmpeg instead of the bundled one.                                            |
+| `ytdlpPath`, `gallerydlPath`  | Use your own yt-dlp / gallery-dl instead of the managed copies.                            |
+| `ytdlpChannel`                | `'stable'` (default), `'nightly'` or `'master'`.                                           |
+| `ytdlpAutoUpdate`             | `'daily'` (default), `'weekly'` or `false`. gallery-dl follows it by default.              |
+| `gallerydlAutoInstall`        | Set `false` to never download gallery-dl.                                                  |
+| `tempDir`, `cacheDir`         | Where temporary files and the cache go (`cacheDir: false` keeps nothing).                  |
+| `logger`                      | Your own logger with `debug`, `info`, `warn`, `error`.                                     |
+| `cookies`                     | Your own cookies.txt path, `Cookie` header, or a list. Skips the cookie server.            |
+| `cookiesUrl`, `cookiesApiKey` | Cookie server to fetch logins from (YouTube and other sites; or `false`), and its API key. |
 
 </details>
 
 <details>
 <summary><b>Cookie server</b></summary>
 
-Without a `cookies` option, streamfetch-dl fetches YouTube sessions from a cookie server (`GET <url>/api/sessions`), so you do not add cookies yourself. The list is cached for five minutes. If YouTube refuses a session, streamfetch-dl moves to the next and tells the server (`POST <url>/api/report`). If the server cannot be reached, the bundled sessions are used. Each request identifies the client as `streamfetch-dl/<version> (node/<version>; <os>; <arch>)`.
+Without a `cookies` option, streamfetch-dl takes its logins from a cookie server, so you do not add cookies yourself:
+
+- **YouTube links** get a YouTube session (`GET <url>/api/sessions`).
+- **Links on any other site** (Instagram, X, Facebook, TikTok, Pinterest, Reddit, ...) get the login the server holds for that
+  site. streamfetch-dl asks which sites the server knows (`GET <url>/api/sites`), matches the link's host, then fetches that site's
+  logins (`GET <url>/api/sessions?site=<id>`). Only the site's id is sent, never the link.
+
+The lists are cached for five minutes. If a site refuses a login, streamfetch-dl moves to the next one of that site and tells the
+server (`POST <url>/api/report`). If the server cannot be reached, bundled YouTube sessions are used. Each request identifies the
+client as `streamfetch-dl/<version> (node/<version>; <os>; <arch>)`.
 
 ```ts
 const yt = await StreamFetch.create({ cookiesUrl: 'https://your-server.example.com' }); // your own server
@@ -515,7 +526,7 @@ No, never. Protected streams are reported as `DRM_PROTECTED`.
 <details>
 <summary><b>Pictures do not work on my Mac or ARM machine</b></summary>
 
-gallery-dl has no ready-made build for them. Install it yourself (`pip install gallery-dl`) and pass `--gallerydl-path` / `gallerydlPath`.
+gallery-dl has no ready-made build for them. Install it yourself (`pip install gallery-dl`) and pass `--gallerydl-path` / `gallerydlPath`. Until then, a Pinterest pin or photo post still saves its one best picture.
 
 </details>
 

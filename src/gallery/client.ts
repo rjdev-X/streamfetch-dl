@@ -70,6 +70,8 @@ export interface GalleryRunOptions {
   binary: string;
   /** Netscape cookies.txt, for sites that need a login. */
   cookiesFile?: string | undefined;
+  /** Read the login from an installed browser instead, e.g. `firefox` or `chrome:Profile 1`. */
+  cookiesFromBrowser?: string | undefined;
   proxy?: string | undefined;
   /** gallery-dl range, e.g. `1-10`, `5`, `3-` or `1,4,9-12`. */
   range?: string | undefined;
@@ -128,9 +130,21 @@ function rangeArgs(options: GalleryRunOptions): string[] {
   return range ? ['--range', range] : [];
 }
 
+function browserArgs(options: GalleryRunOptions): string[] {
+  const browser = options.cookiesFromBrowser?.trim();
+  if (!browser) return [];
+  if (browser.startsWith('-')) {
+    throw new InvalidArgumentError(
+      `Invalid browser "${options.cookiesFromBrowser}". Use forms like firefox or chrome:Profile 1.`,
+    );
+  }
+  return ['--cookies-from-browser', browser];
+}
+
 function commonArgs(options: GalleryRunOptions): string[] {
   return [
     ...(options.cookiesFile ? ['--cookies', options.cookiesFile] : []),
+    ...browserArgs(options),
     ...(options.proxy ? ['--proxy', options.proxy] : []),
     ...(options.sleep && options.sleep > 0 ? ['--sleep-request', String(options.sleep)] : []),
     ...rangeArgs(options),
@@ -138,13 +152,44 @@ function commonArgs(options: GalleryRunOptions): string[] {
   ];
 }
 
+const LOGIN_HINT =
+  'This site only shows these pictures to a signed-in account. Export your cookies while you are signed in ' +
+  '(a Netscape cookies.txt, for example with the "Get cookies.txt LOCALLY" browser extension) and run again with ' +
+  '--cookies cookies.txt, or use --cookies-from-browser firefox. Library: cookiesFile / cookiesFromBrowser. ' +
+  'Use a spare account: sites sometimes lock accounts that download a lot.';
+
+/** `https://www.instagram.com/p/x` -> `instagram.com`. */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '');
+  } catch {
+    return 'This site';
+  }
+}
+
 /** gallery-dl exit codes are a bit mask: 4 HTTP, 8 not found, 16 login, 64 no extractor. */
-function failure(url: string, code: number | null, stderr: string): Error {
+export function galleryFailure(url: string, code: number | null, stderr: string): Error {
   const last = stderr.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' | ');
   const mask = code ?? 1;
   if (mask & 64) return new UnsupportedUrlError(url);
-  if (mask & 16) return new AuthRequiredError(last || undefined);
+  const wantsLogin =
+    mask & 16 ||
+    /\b401\b|unauthori[sz]ed|log(?:ged)?[ -]?in\b|sign(?:ed)?[ -]?in\b|checkpoint|challenge_required|authentication/i.test(
+      last,
+    );
+  if (wantsLogin) {
+    return new AuthRequiredError(`${siteOf(url)} wants you to be signed in. ${last}`.trim(), {
+      hint: LOGIN_HINT,
+    });
+  }
   if (mask & 8) return new VideoUnavailableError(last || 'Nothing was found at this link.');
+  if (/\b403\b|forbidden/i.test(last)) {
+    return new GalleryDlError(`${siteOf(url)} refused the request. ${last}`.trim(), {
+      hint:
+        'A 403 means the site turned the request away. Signing in (--cookies cookies.txt), a proxy (--proxy) or a ' +
+        'pause between requests (--sleep 2) usually helps.',
+    });
+  }
   return new GalleryDlError(last || `gallery-dl exited with code ${mask}`);
 }
 
@@ -223,7 +268,7 @@ export async function listGallery(url: string, options: GalleryRunOptions): Prom
     env: options.env,
   });
   if (result.code !== 0 && !result.stdout.trim().startsWith('['))
-    throw failure(target, result.code, result.stderr);
+    throw galleryFailure(target, result.code, result.stderr);
   return parseGalleryJson(result.stdout);
 }
 
@@ -266,6 +311,6 @@ export async function downloadGallery(
     files.push(...(await filesChangedSince(dir, startedAt)));
   }
   if (result.code !== 0 && files.length === 0 && skipped.length === 0)
-    throw failure(target, result.code, result.stderr);
+    throw galleryFailure(target, result.code, result.stderr);
   return { files, skipped, dir };
 }

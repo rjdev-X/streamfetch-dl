@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { downloadGallery, listGallery, parseGalleryJson } from '../../src/gallery/client.js';
+import { downloadGallery, galleryFailure, listGallery, parseGalleryJson } from '../../src/gallery/client.js';
 import {
   galleryAsset,
   installGalleryDl,
@@ -13,10 +13,13 @@ import {
   updateGalleryDl,
 } from '../../src/gallery/resolve.js';
 import {
+  AuthRequiredError,
+  GalleryDlError,
   GalleryDlNotFoundError,
   InvalidArgumentError,
   InvalidUrlError,
   UnsupportedUrlError,
+  VideoUnavailableError,
 } from '../../src/errors.js';
 import { isWindows } from '../helpers/fake-ytdlp.js';
 
@@ -64,6 +67,43 @@ describe('parseGalleryJson', () => {
   it('handles empty output and rejects non-JSON', () => {
     expect(parseGalleryJson('')).toEqual({ items: [], queued: [] });
     expect(() => parseGalleryJson('not json')).toThrow(/not JSON/);
+  });
+});
+
+describe('galleryFailure', () => {
+  const IG = 'https://www.instagram.com/share/Ght9TUlhw';
+
+  it('turns the Instagram 401 into a login error that says how to sign in', () => {
+    const error = galleryFailure(
+      IG,
+      4,
+      "[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/3816401621321128200/info/'",
+    );
+    expect(error).toBeInstanceOf(AuthRequiredError);
+    expect(error.message).toMatch(/instagram\.com wants you to be signed in/);
+    expect((error as AuthRequiredError).hint).toMatch(/--cookies cookies\.txt/);
+    expect((error as AuthRequiredError).hint).toMatch(/--cookies-from-browser/);
+    expect((error as AuthRequiredError).hint).not.toMatch(/update the engine/i);
+  });
+
+  it('recognises other login walls and the authentication exit code', () => {
+    expect(galleryFailure(IG, 1, '[instagram][error] You need to log in')).toBeInstanceOf(AuthRequiredError);
+    expect(galleryFailure(IG, 1, 'checkpoint_required')).toBeInstanceOf(AuthRequiredError);
+    expect(galleryFailure(IG, 16, '')).toBeInstanceOf(AuthRequiredError);
+    expect(galleryFailure(IG, 1, 'challenge_required')).toBeInstanceOf(AuthRequiredError);
+  });
+
+  it('keeps the other failures apart', () => {
+    expect(galleryFailure(IG, 64, 'No suitable extractor found')).toBeInstanceOf(UnsupportedUrlError);
+    expect(galleryFailure(IG, 8, 'HttpError: 404 Not Found')).toBeInstanceOf(VideoUnavailableError);
+    const forbidden = galleryFailure(IG, 4, "HttpError: '403 Forbidden' for 'https://x.test/'");
+    expect(forbidden).toBeInstanceOf(GalleryDlError);
+    expect(forbidden).not.toBeInstanceOf(AuthRequiredError);
+    expect((forbidden as GalleryDlError).hint).toMatch(/403/);
+    const other = galleryFailure(IG, 4, '[gallery-dl][error] boom');
+    expect(other).toBeInstanceOf(GalleryDlError);
+    expect(other.message).toMatch(/boom/);
+    expect(galleryFailure(IG, null, '').message).toMatch(/exited with code 1/);
   });
 });
 
@@ -214,6 +254,41 @@ describe.skipIf(isWindows)('gallery client', () => {
       '--',
       'https://www.reddit.com/gallery/abc',
     ]);
+  });
+
+  it('passes --cookies-from-browser and refuses values that look like flags', async () => {
+    const log = path.join(dir, 'args2.json');
+    const bin = await fakeGalleryDl(
+      dir,
+      `require('fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));\nconsole.log(${JSON.stringify(DUMP)});`,
+    );
+    await listGallery('https://www.reddit.com/gallery/abc', {
+      binary: bin,
+      cookiesFromBrowser: 'firefox:default',
+    });
+    expect(JSON.parse(await readFile(log, 'utf8'))).toEqual([
+      '--dump-json',
+      '--cookies-from-browser',
+      'firefox:default',
+      '--',
+      'https://www.reddit.com/gallery/abc',
+    ]);
+    await expect(
+      listGallery('https://www.reddit.com/gallery/abc', { binary: bin, cookiesFromBrowser: '--exec=evil' }),
+    ).rejects.toBeInstanceOf(InvalidArgumentError);
+  });
+
+  it('reports a login wall as a login error when running gallery-dl', async () => {
+    const bin = await fakeGalleryDl(
+      dir,
+      "console.error(\"[instagram][error] HttpError: '401 Unauthorized' for 'https://www.instagram.com/api/v1/media/1/info/'\"); process.exit(4);",
+    );
+    await expect(listGallery('https://www.instagram.com/p/abc/', { binary: bin })).rejects.toBeInstanceOf(
+      AuthRequiredError,
+    );
+    await expect(
+      downloadGallery('https://www.instagram.com/p/abc/', { binary: bin, outputDir: path.join(dir, 'o') }),
+    ).rejects.toBeInstanceOf(AuthRequiredError);
   });
 
   it('refuses unsafe input before starting anything', async () => {

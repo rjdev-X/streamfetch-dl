@@ -15,6 +15,26 @@ The managed copy refreshes itself once a day, and the previous version is kept: 
 `streamfetch-dl engine --rollback` goes back. A yt-dlp you point at yourself (`--ytdlp-path`, `STREAMFETCH_YTDLP_PATH`) is
 never touched; a `yt-dlp` on `PATH` is used unless it is more than 90 days old.
 
+## "No downloadable formats were returned" (`NO_SUITABLE_FORMAT`) / bot says "could not download this link"
+
+yt-dlp found the video (you get its title) but YouTube sent no audio or video formats, only storyboard pictures. The error
+now says why, taken from yt-dlp's own warnings (`error.message`, `error.hint`, `error.details.warnings`, and `info.warnings` on
+the `VideoInfo`). The usual causes:
+
+- **A login that YouTube only serves through SABR, or whose cookies were rotated.** A logged-in YouTube request only uses the
+  `tv_downgraded` and `web` clients, which return nothing for such a login. streamfetch-dl handles this itself: it tries the
+  next login (up to 3), then asks without any login, which works for most public videos, reports the logins that came back
+  empty to the cookie server and goes login-free for 10 minutes. Older versions did not notice an empty answer and stayed on
+  the broken login for as long as the process lived, so one bot could fail while another worked.
+- **No JavaScript runtime / unsolved challenge.** YouTube's player challenge needs Node 22+ or Deno; streamfetch-dl hands yt-dlp
+  the Node it runs on. If the warning says `No supported JavaScript runtime` or `challenge`, run `streamfetch-dl doctor` on
+  that machine, update the engine (`streamfetch-dl engine --update`) and keep the host on Node 22+.
+- **A live stream or premiere that has not started** has no formats yet.
+
+In your own code print `error.message`, `error.hint` and `error.details?.stderr`: a generic "Could not download this link"
+hides exactly the line that says what is wrong. A `YTDLP_FAILED` error whose details mention `SIGSEGV` or `exited with code
+-11` is the Linux ffmpeg crash described under "ffmpeg crashes on HLS" below: update to the newest streamfetch-dl.
+
 ## "The site asked to confirm you are not a bot" (`BOT_CHECK`, exit 4)
 
 YouTube (and some other sites) refuse requests from many datacenter, cloud, VPN and CI IP addresses. This is a
@@ -81,7 +101,27 @@ gallery-dl is downloaded from `codeberg.org/mikf/gallery-dl` the first time pict
 for **Windows and Linux x64 only**. On macOS or ARM machines install it yourself (`pip install gallery-dl`) and use
 `--gallerydl-path <file>`, `gallerydlPath` or `STREAMFETCH_GALLERYDL_PATH`. gallery-dl publishes no checksum file, so
 streamfetch-dl records a hash of what it downloaded and test-runs the binary before using it. Video and audio never need it.
-Many picture sites need a login: pass `--cookies cookies.txt`.
+Many picture sites need a login. If your cookie server has one for the site it is used automatically; otherwise pass
+`--cookies cookies.txt` (see "Instagram or another site says it wants you signed in" below).
+
+Pinterest pins and Instagram photo posts have no video, so they are saved as pictures (gallery-dl first). Without gallery-dl you
+get the one best original picture and a warning; Instagram usually also needs `--cookies cookies.txt`, and for a carousel
+gallery-dl is needed to get every slide.
+
+## Instagram (or another site) says it wants you signed in (`AUTH_REQUIRED`)
+
+gallery-dl prints `HttpError: '401 Unauthorized'` for Instagram links (and similar for X, Facebook, Pinterest boards and
+others): the site only shows that content to a signed-in account. Give streamfetch-dl a login:
+
+1. **Cookie server (automatic).** Sign in to the site in a private window, export `cookies.txt` (for example with the "Get
+   cookies.txt LOCALLY" extension), close the window, and add the file in your cookie server's admin panel. The site is
+   detected from the cookies; add several accounts per site to rotate. streamfetch-dl then uses them for every link on that site.
+2. **A file.** `streamfetch-dl <link> --cookies cookies.txt`, or in code `cookies: 'cookies.txt'` (videos) /
+   `images(url, { cookiesFile: 'cookies.txt' })` (pictures).
+3. **Your browser.** `--cookies-from-browser firefox` (or `chrome:Profile 1`), `cookiesFromBrowser: 'firefox'` in code.
+
+Use a spare account: sites sometimes lock accounts that download a lot. If the server has logins for the site and you still
+see this error, they were all refused (expired or locked): add fresh ones. `streamfetch-dl <link> -v` shows which source was used.
 
 ## ffmpeg not found
 
@@ -96,6 +136,18 @@ Many picture sites need a login: pass `--cookies cookies.txt`.
 
 On Linux and macOS, streamfetch-dl adds the exec permission to the binary if it is missing. yt-dlp is told which ffmpeg to
 use, so HLS and DASH fix-ups use the same binary.
+
+To fetch the binary by hand (for example on Windows after a failed install): `node node_modules/ffmpeg-static/install.js`.
+When it is missing, `npm test` skips the tests that need ffmpeg on your machine (CI still fails), so run the command above
+before trusting a green result.
+
+## ffmpeg crashes on HLS / `m3u8` streams (Linux)
+
+Symptom: yt-dlp ends with `Postprocessing: libpostproc 58.  1.100 / 58.  1.100`, or ffmpeg "exited with signal SIGSEGV".
+The static ffmpeg that ffmpeg-static ships for Linux crashes when it reads MPEG-TS (the format of HLS streams) on
+systems whose glibc differs from the one it was built with. streamfetch-dl avoids this by itself: it starts a static ffmpeg
+with `GCONV_PATH` pointing at nothing, so the crash does not happen. If you use your own static ffmpeg and still see it,
+set `GCONV_PATH=/nonexistent` in the environment, or use a normal (dynamically linked) ffmpeg from your package manager.
 
 ## "Cannot encode mp3 (libmp3lame missing)"
 

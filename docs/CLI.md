@@ -33,8 +33,12 @@ The first run downloads a verified standalone [yt-dlp](https://github.com/yt-dlp
 | `streamfetch-dl doctor`                 | Environment report for bug reports (`--offline` skips the network checks)                                                                   |
 
 Links that yt-dlp does not know are tried with gallery-dl automatically, so `streamfetch-dl <gallery-url>` saves the
-pictures (turn this off with `--no-gallery`). `gif` and `frame` accept a local file or a link; picture tools never contact
-the cookie server unless you pass `--cookies`.
+pictures (turn this off with `--no-gallery`). `gif` and `frame` accept a local file or a link; `gif`, `frame` and `convert`
+never contact the cookie server unless you pass `--cookies`.
+
+**Cookies.** Without `--cookies`, `--cookies-from-browser` or `--anonymous`, the CLI asks the cookie server for a login of the
+site your link is on (YouTube, Instagram, X, Pinterest, ...), so private-ish pictures and videos work without exporting
+anything. `images` accepts `--cookies <file>` and `--cookies-from-browser <spec>` too.
 
 Inputs can be page URLs, a bare YouTube video or playlist ID, or yt-dlp search expressions (`ytsearch5:lofi`,
 `scsearch3:ambient`). Without a TTY (CI, pipes) the CLI never prompts, and progress is printed as plain lines.

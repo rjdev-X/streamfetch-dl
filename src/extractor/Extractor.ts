@@ -8,6 +8,8 @@ export interface ExtractedVideo {
    * (`--load-info-json`) so nothing is extracted twice. Absent for custom extractors.
    */
   raw?: RawInfo;
+  /** yt-dlp's `WARNING:` lines from this extraction: they say why a video came back without formats. */
+  warnings?: string[];
 }
 
 export interface GetVideoOptions {

@@ -33,6 +33,71 @@ export function errorMessage(stderr: string): string {
   return line.replace(/^ERROR:\s*/i, '').replace(/^(?:\[[^\]]+\]\s*)+/, (m) => m.trim() + ' ');
 }
 
+/** The `WARNING:` lines yt-dlp printed (colour codes removed, duplicates dropped, at most 8). */
+export function warningLines(stderr: string): string[] {
+  const seen = new Set<string>();
+  for (const raw of stderr.replace(ANSI, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!/^WARNING:/i.test(line)) continue;
+    seen.add(
+      line
+        .replace(/^WARNING:\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .slice(0, 400),
+    );
+    if (seen.size >= 8) break;
+  }
+  return [...seen];
+}
+
+/** True when the warnings point at the machine running yt-dlp (no JS runtime, challenge solver) rather than at a login. */
+export function blamesSolver(warnings: readonly string[]): boolean {
+  return warnings.some((w) => /javascript runtime|js runtime|challenge|\bejs\b|solver/i.test(w));
+}
+
+/** Why yt-dlp came back without any downloadable format, from its warnings, with what to do about it. */
+export function explainNoFormats(warnings: readonly string[]): { reason: string; hint: string } | undefined {
+  if (warnings.length === 0) return undefined;
+  const find = (re: RegExp) => warnings.find((w) => re.test(w));
+  if (find(/no supported javascript runtime|js runtime/i)) {
+    return {
+      reason: 'yt-dlp found no JavaScript runtime',
+      hint: 'YouTube needs one to unlock the formats. Run on Node 22+ (streamfetch-dl hands it to yt-dlp itself), or install Deno, then check `streamfetch-dl doctor`.',
+    };
+  }
+  if (find(/challenge|\bejs\b|solver/i)) {
+    return {
+      reason: "yt-dlp could not solve YouTube's player challenge",
+      hint: 'Update the engine (`streamfetch-dl engine --update`) and make sure the host can run Node 22+ or Deno. Using no login (`--anonymous`) avoids the challenge for most videos.',
+    };
+  }
+  if (find(/sabr/i)) {
+    return {
+      reason: 'YouTube serves this login only through SABR streaming',
+      hint: 'Another login or no login (`--anonymous`) usually works: the cookie server rotates logins for you.',
+    };
+  }
+  if (find(/po[ _-]?token/i)) {
+    return {
+      reason: 'YouTube wants a PO token for these formats',
+      hint: 'Provide --po-token and --visitor-data, or use a login-free request (`--anonymous`).',
+    };
+  }
+  if (find(/no longer valid|rotated/i)) {
+    return {
+      reason: 'the YouTube login (cookies) is no longer valid',
+      hint: 'YouTube rotated that session. Export fresh cookies for it, or use another login; the cookie server rotates to the next one for you.',
+    };
+  }
+  if (find(/sign in|log ?in|not a bot|cookies/i)) {
+    return {
+      reason: 'YouTube asked for a login',
+      hint: 'Use a working cookies.txt or let the cookie server provide one.',
+    };
+  }
+  return undefined;
+}
+
 export type FailureKind = 'extract' | 'download';
 
 /** Map yt-dlp's wording onto streamfetch-dl's typed errors so callers can branch on `error.code`. */

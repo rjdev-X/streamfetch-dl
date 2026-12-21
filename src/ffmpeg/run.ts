@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { FfmpegError, FfmpegNotFoundError, toAbortError } from '../errors.js';
+import { ffmpegEnv } from './env.js';
 
 export interface RunFfmpegOptions {
   /** Expected output duration, for percentage progress. */
@@ -41,7 +42,11 @@ export function runFfmpeg(binary: string, args: string[], options: RunFfmpegOpti
   ];
 
   return new Promise<void>((resolve, reject) => {
-    const child = spawn(binary, fullArgs, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(binary, fullArgs, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: ffmpegEnv(binary),
+    });
     const stderrLines: string[] = [];
     let stdoutBuffer = '';
     let stderrBuffer = '';
@@ -123,6 +128,7 @@ export function captureFfmpeg(binary: string, args: string[], timeoutMs = 15_000
     const child = spawn(binary, ['-hide_banner', ...args], {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: ffmpegEnv(binary),
     });
     let out = '';
     child.stdout.setEncoding('utf8');

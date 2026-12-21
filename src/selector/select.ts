@@ -65,7 +65,7 @@ export interface ImagePlan {
 
 export type SelectionPlan = VideoPlan | AudioPlan | ImagePlan;
 
-type SelectOptions = Pick<
+export type SelectOptions = Pick<
   DownloadOptions,
   | 'type'
   | 'quality'
@@ -94,6 +94,7 @@ export function selectFormats(formats: MediaFormat[], options: SelectOptions = {
   if (usable.length === 0) {
     throw new NoSuitableFormatError('No downloadable formats were returned for this video.', {
       hint: 'The site may need cookies/login, or yt-dlp may need an update (`streamfetch-dl engine --update`).',
+      details: { reason: 'no-formats' },
     });
   }
   if (options.type === 'audio') return selectAudio(usable, options);

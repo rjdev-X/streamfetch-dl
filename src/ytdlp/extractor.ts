@@ -11,7 +11,7 @@ import { InvalidArgumentError, RateLimitedError, YtDlpError } from '../errors.js
 import type { Logger, PlaylistInfo } from '../types.js';
 import type { RequestGovernor } from '../utils/governor.js';
 import { buildBaseArgs, type EngineConfig } from './args.js';
-import { classifyFailure } from './failures.js';
+import { classifyFailure, warningLines } from './failures.js';
 import { isPlaylistInfo, normalizePlaylist, normalizeVideo, type RawInfo } from './normalize.js';
 import type { ResolvedYtDlp } from './resolve.js';
 import { runYtDlp } from './run.js';
@@ -19,7 +19,8 @@ import { runYtDlp } from './run.js';
 /** What the extractor needs from its owner; resolved lazily so construction never touches disk or network. */
 export interface EngineHandle {
   binary(signal?: AbortSignal): Promise<ResolvedYtDlp>;
-  config(): Promise<EngineConfig>;
+  /** The engine settings; `url` is the link about to be worked on (a site may have its own login cookies). */
+  config(url?: string): Promise<EngineConfig>;
   readonly governor: RequestGovernor;
   readonly logger: Logger;
 }
@@ -58,9 +59,17 @@ export class YtDlpExtractor implements Extractor {
   }
 
   async #json(args: string[], input: string, signal?: AbortSignal): Promise<RawInfo> {
+    return (await this.#jsonWithWarnings(args, input, signal)).raw;
+  }
+
+  async #jsonWithWarnings(
+    args: string[],
+    input: string,
+    signal?: AbortSignal,
+  ): Promise<{ raw: RawInfo; warnings: string[] }> {
     const { governor, logger } = this.#engine;
     return governor.run(async () => {
-      const [binary, config] = await Promise.all([this.#engine.binary(signal), this.#engine.config()]);
+      const [binary, config] = await Promise.all([this.#engine.binary(signal), this.#engine.config(input)]);
       const full = [...buildBaseArgs(config), '--ignore-no-formats-error', '-J', ...args, '--', input];
       logger.debug(`yt-dlp ${binary.version}: ${args.join(' ')} ${input}`);
       const result = await runYtDlp({
@@ -77,7 +86,7 @@ export class YtDlpExtractor implements Extractor {
       try {
         const parsed: unknown = JSON.parse(result.stdout);
         if (typeof parsed !== 'object' || parsed === null) throw new Error('not an object');
-        return parsed as RawInfo;
+        return { raw: parsed as RawInfo, warnings: warningLines(result.stderr) };
       } catch (cause) {
         throw new YtDlpError('yt-dlp returned output that is not valid JSON.', {
           cause,
@@ -88,13 +97,13 @@ export class YtDlpExtractor implements Extractor {
   }
 
   async getVideo(input: string, options: GetVideoOptions = {}): Promise<ExtractedVideo> {
-    const raw = await this.#json(['--no-playlist'], input, options.signal);
+    const { raw, warnings } = await this.#jsonWithWarnings(['--no-playlist'], input, options.signal);
     if (isPlaylistInfo(raw)) {
       throw new InvalidArgumentError(`This is a playlist or channel link, not a single video: ${input}`, {
-        hint: 'Use getPlaylist()/downloadMany(), or `streamfetch-dl <url>` on the command line.',
+        hint: 'Use getPlaylist()/downloadMany() (photo posts: downloadAny()/images()), or `streamfetch-dl <url>` on the command line. HTTP API: action=info shows what is inside, action=extract lists it, action=images saves pictures.',
       });
     }
-    return { info: normalizeVideo(raw), raw };
+    return { info: normalizeVideo(raw), raw, ...(warnings.length > 0 ? { warnings } : {}) };
   }
 
   async getPlaylist(input: string, options: GetPlaylistOptions = {}): Promise<PlaylistInfo> {
@@ -112,7 +121,7 @@ export class YtDlpExtractor implements Extractor {
   }
 
   async resolve(input: string, options: ResolveOptions = {}): Promise<ExtractedTarget> {
-    const raw = await this.#json(
+    const { raw, warnings } = await this.#jsonWithWarnings(
       [
         '--flat-playlist',
         options.playlist ? '--yes-playlist' : '--no-playlist',
@@ -122,7 +131,10 @@ export class YtDlpExtractor implements Extractor {
       options.signal,
     );
     if (isPlaylistInfo(raw)) return { kind: 'playlist', playlist: normalizePlaylist(raw) };
-    return { kind: 'video', video: { info: normalizeVideo(raw), raw } };
+    return {
+      kind: 'video',
+      video: { info: normalizeVideo(raw), raw, ...(warnings.length > 0 ? { warnings } : {}) },
+    };
   }
 
   async getTree(input: string, options: GetPlaylistOptions = {}): Promise<RawInfo> {

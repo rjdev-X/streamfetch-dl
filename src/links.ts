@@ -1,4 +1,4 @@
-import type { MediaFormat, VideoInfo } from './types.js';
+import type { MediaFormat, Thumbnail, VideoInfo } from './types.js';
 import { urlExpiresAt } from './utils/http.js';
 
 /** One direct link to a stream or file. */
@@ -31,8 +31,10 @@ export interface LinksResult {
   video: LinkItem[];
   /** Sound only, best first. */
   audio: LinkItem[];
-  /** Pictures: thumbnails and other image files the site offers. */
+  /** Pictures, best first: image files the site offers, then the thumbnails (for a photo post these are the photos). */
   images: LinkItem[];
+  /** `true` when the link has no video or audio, only pictures (see `images`). */
+  pictureOnly?: boolean;
   /** HLS / DASH playlists (only with `manifests: true`). */
   manifests: LinkItem[];
   /** When the first link stops working (epoch ms), if the site says so. */
@@ -77,6 +79,26 @@ function describe(format: MediaFormat): LinkItem {
   };
 }
 
+function describeThumbnail(thumbnail: Thumbnail, index: number): LinkItem {
+  let container = 'jpg';
+  try {
+    const ext = /\.([a-z0-9]{3,4})$/i.exec(new URL(thumbnail.url).pathname)?.[1]?.toLowerCase();
+    if (ext) container = ext === 'jpeg' ? 'jpg' : ext;
+  } catch {
+    // keep jpg
+  }
+  return {
+    formatId: `thumbnail-${index + 1}`,
+    label: thumbnail.width && thumbnail.height ? `${thumbnail.width}x${thumbnail.height}` : 'picture',
+    container,
+    protocol: 'https',
+    ...(thumbnail.width ? { width: thumbnail.width } : {}),
+    ...(thumbnail.height ? { height: thumbnail.height } : {}),
+    bitrate: 0,
+    url: thumbnail.url,
+  };
+}
+
 const isPlain = (format: MediaFormat): boolean => format.protocol === 'https' || format.protocol === 'http';
 const byQuality = (a: MediaFormat, b: MediaFormat): number =>
   (b.height ?? 0) - (a.height ?? 0) || (b.fps ?? 0) - (a.fps ?? 0) || b.bitrate - a.bitrate;
@@ -102,7 +124,13 @@ export function buildLinks(info: VideoInfo, options: LinksOptions = {}): LinksRe
       .filter((f) => f.kind === 'audio')
       .sort((a, b) => b.bitrate - a.bitrate)
       .map(describe),
-    images: direct.filter((f) => f.kind === 'image').map(describe),
+    images: [
+      ...direct.filter((f) => f.kind === 'image').map(describe),
+      ...info.thumbnails
+        .filter((t) => !direct.some((f) => f.url === t.url))
+        .map((t, i) => describeThumbnail(t, i)),
+    ],
+    ...(info.pictureOnly ? { pictureOnly: true } : {}),
     manifests: options.manifests
       ? usable
           .filter((f) => !isPlain(f))

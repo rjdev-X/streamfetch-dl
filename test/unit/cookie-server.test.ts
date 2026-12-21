@@ -11,7 +11,8 @@ import {
 import { SAMPLE_INFO, createFakeYtDlp, isWindows } from '../helpers/fake-ytdlp.js';
 
 const SERVER = 'https://cookies.test';
-const INFO_URL = 'https://example.com/watch/abc123';
+// The built-in sessions belong to YouTube, so these tests use a YouTube link.
+const INFO_URL = 'https://www.youtube.com/watch?v=abc123';
 
 interface FakeServer {
   fetch: typeof fetch;

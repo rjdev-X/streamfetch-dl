@@ -314,13 +314,14 @@ export function normalizeVideo(raw: RawInfo): Omit<VideoInfo, 'qualities' | 'aud
   attachAudioTracks(sources, formats);
 
   const liveStatus = str(raw.live_status);
+  const durationSec = num(raw.duration) ?? 0;
   const info: Omit<VideoInfo, 'qualities' | 'audioQualities'> = {
     id,
     url: str(raw.webpage_url) ?? str(raw.original_url) ?? str(raw.url) ?? '',
     title: str(raw.title) ?? str(raw.fulltitle) ?? id,
     author: str(raw.uploader) ?? str(raw.channel) ?? str(raw.creator) ?? str(raw.artist) ?? '',
     description: str(raw.description) ?? '',
-    durationSec: num(raw.duration) ?? 0,
+    durationSec,
     keywords: arr(raw.tags).filter((t): t is string => typeof t === 'string'),
     thumbnails: normalizeThumbnails(raw),
     isLive: raw.is_live === true || liveStatus === 'is_live',
@@ -330,6 +331,9 @@ export function normalizeVideo(raw: RawInfo): Omit<VideoInfo, 'qualities' | 'aud
     formats,
     extractor: (str(raw.extractor_key) ?? str(raw.extractor) ?? 'generic').toLowerCase(),
   };
+  if (isPicturePage(raw, formats.length, info.thumbnails.length, durationSec, info.isLive, info.isUpcoming)) {
+    info.pictureOnly = true;
+  }
   const channelId = str(raw.channel_id) ?? str(raw.uploader_id);
   if (channelId) info.channelId = channelId;
   const channelUrl = str(raw.channel_url) ?? str(raw.uploader_url);
@@ -379,6 +383,39 @@ function collectEntries(raw: RawInfo, into: Map<string, PlaylistEntry>, depth = 
   }
 }
 
+/** Availability values that mean "you may not watch this", which is not the same as "there is nothing to watch". */
+const RESTRICTED = new Set(['private', 'premium_only', 'subscriber_only', 'needs_auth']);
+
+/**
+ * A page with pictures and nothing to play: no formats, no duration, not a live stream, not DRM-protected and not
+ * restricted. (A members-only or DRM video also has no usable formats, so those are excluded on purpose.)
+ */
+function isPicturePage(
+  raw: RawInfo,
+  formatCount: number,
+  thumbnailCount: number,
+  durationSec: number,
+  isLive: boolean,
+  isUpcoming: boolean,
+): boolean {
+  if (formatCount > 0 || thumbnailCount === 0 || durationSec > 0 || isLive || isUpcoming) return false;
+  const availability = str(raw.availability);
+  if (availability && RESTRICTED.has(availability)) return false;
+  return !arr(raw.formats).some((f) => {
+    const format = rec(f);
+    return format?.has_drm === true || format?._has_drm === true;
+  });
+}
+
+/** An item of an already-opened post that holds a picture only (no formats, no duration, has thumbnails). */
+function isPictureEntry(entry: unknown): boolean {
+  const raw = rec(entry);
+  if (!raw) return false;
+  const type = str(raw._type);
+  if ((type && type !== 'video') || str(raw.url)) return false;
+  return arr(raw.formats).length === 0 && !num(raw.duration) && arr(raw.thumbnails).length > 0;
+}
+
 export function normalizePlaylist(raw: RawInfo): PlaylistInfo {
   const entries = new Map<string, PlaylistEntry>();
   collectEntries(raw, entries);
@@ -394,6 +431,7 @@ export function normalizePlaylist(raw: RawInfo): PlaylistInfo {
   if (author) playlist.author = author;
   const extractor = str(raw.extractor_key) ?? str(raw.extractor);
   if (extractor) playlist.extractor = extractor.toLowerCase();
+  if (arr(raw.entries).some(isPictureEntry)) playlist.hasPictures = true;
   return playlist;
 }
 

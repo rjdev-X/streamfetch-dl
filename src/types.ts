@@ -137,6 +137,16 @@ export interface VideoInfo {
   categories?: string[];
   thumbnails: Thumbnail[];
   isLive: boolean;
+  /**
+   * `true` when the page has no video and no audio, only pictures (a Pinterest pin, a photo post). The pictures are in
+   * `thumbnails` (best first); `images()` / `downloadImages()` / `downloadAny()` save them.
+   */
+  pictureOnly?: boolean;
+  /**
+   * yt-dlp's warnings from extracting this link (only present when there were some). When a video has no formats they
+   * say why: no JavaScript runtime, an unsolved YouTube challenge, a login that only gets SABR streams, ...
+   */
+  warnings?: string[];
   isUpcoming: boolean;
   /** Minimum viewer age (yt-dlp `age_limit`), 0 when unrestricted. */
   ageLimit?: number;
@@ -170,6 +180,8 @@ export interface PlaylistInfo {
   author?: string;
   extractor?: string;
   entries: PlaylistEntry[];
+  /** `true` when some items of this post are pictures without video or audio (a photo carousel). */
+  hasPictures?: boolean;
 }
 
 export type ResolvedTarget =

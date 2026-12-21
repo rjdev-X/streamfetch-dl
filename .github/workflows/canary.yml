@@ -1,10 +1,13 @@
 name: Canary (live YouTube)
 
-# Bot-checked runners may need STREAMFETCH_CANARY_COOKIES or a self-hosted runner.
+# Runs by hand only (Actions > Canary > Run workflow). YouTube bot-checks GitHub's datacenter addresses, so a nightly run
+# usually fails there and says nothing about the package. To check live YouTube every night anyway, add STREAMFETCH_CANARY_COOKIES
+# as a secret (or use a self-hosted runner) and put this back under `on:`:
+#
+#   schedule:
+#     - cron: '17 3 * * *'
 
 on:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -50,6 +53,6 @@ jobs:
             } else {
               await github.rest.issues.create({
                 owner: context.repo.owner, repo: context.repo.repo, title, labels: ['canary'],
-                body: `The nightly canary failed: ${run}\n\nCheck for a new yt-dlp release first (`streamfetch-dl engine --update`).`,
+                body: `The nightly canary failed: ${run}\n\nCheck for a new yt-dlp release first (streamfetch-dl engine --update).`,
               });
             }

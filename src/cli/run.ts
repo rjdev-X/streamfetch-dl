@@ -33,8 +33,11 @@ interface VideoTarget {
 interface Targets {
   videos: VideoTarget[];
   playlists: PlaylistInfo[];
-  /** Links yt-dlp does not know but gallery-dl may (picture galleries); the error that led here is kept. */
-  galleries: { url: string; error: unknown }[];
+  /**
+   * Links for gallery-dl: ones yt-dlp does not know (picture galleries), and posts that hold pictures and no video
+   * (`pictures: true`, e.g. a Pinterest pin or an Instagram photo post). The error that led here is kept.
+   */
+  galleries: { url: string; error: unknown; pictures?: boolean }[];
 }
 
 async function resolveTargets(
@@ -65,6 +68,17 @@ async function resolveTargets(
         continue;
       }
       throw error;
+    }
+    const web = /^https?:\/\//i.test(url);
+    if (resolved.kind === 'video' && resolved.info.pictureOnly && web && settings.gallery) {
+      const error = new NoSuitableFormatError('This link has no video or audio, only pictures.');
+      targets.galleries.push({ url, error, pictures: true });
+      continue;
+    }
+    if (resolved.kind === 'playlist' && resolved.playlist.hasPictures && web && settings.gallery) {
+      const error = new NoSuitableFormatError('This post holds pictures, not only videos.');
+      targets.galleries.push({ url, error, pictures: true });
+      continue;
     }
     if (resolved.kind === 'video') add({ url: resolved.info.url || url, info: resolved.info });
     else {
@@ -136,7 +150,10 @@ export async function runDownloadCommand(urls: string[], raw: RawFlags): Promise
       interactive,
       'Reading link…',
       () => resolveTargets(engine, urls, settings, signal),
-      (found) => plural(found.videos.length, 'video'),
+      (found) =>
+        found.galleries.length > 0 && found.videos.length === 0
+          ? plural(found.galleries.length, 'picture post')
+          : plural(found.videos.length, 'video'),
     );
 
     if (settings.json || settings.list) {

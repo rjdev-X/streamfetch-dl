@@ -79,12 +79,9 @@ export async function main(argv: string[]): Promise<number> {
     .option('--playlist', 'For links with both a video and a playlist, download the whole playlist')
     .option('--playlist-items <spec>', 'Only these playlist items, yt-dlp syntax: 1:10,15')
     .option('--concurrency <n>', 'Parallel downloads for playlists/multiple links (default: 2)')
-    .option(
-      '--cookies <file>',
-      'Your own Netscape cookies.txt (any site); replaces the built-in YouTube session',
-    )
+    .option('--cookies <file>', 'Your own Netscape cookies.txt (any site); replaces the built-in logins')
     .option('--cookies-from-browser <spec>', 'Read cookies from a browser: chrome, firefox:profile, edge ...')
-    .option('--anonymous', 'Disable the built-in session and cookies; sign-out access only')
+    .option('--anonymous', 'Disable the built-in logins and cookies; sign-out access only')
     .option('--username <user>', 'Account login for sites that support it')
     .option('--password <password>', 'Account password (or set STREAMFETCH_PASSWORD)')
     .option('--twofactor <code>', 'Two-factor code')
@@ -142,7 +139,7 @@ export async function main(argv: string[]): Promise<number> {
     .option('--site <site>', 'youtube (default), soundcloud, niconico, bilibili, bandcamp or a yt-dlp prefix')
     .option('--json', 'Print results as JSON')
     .option('--cookies <file>', 'Your own Netscape cookies.txt')
-    .option('--anonymous', 'Do not use the built-in session')
+    .option('--anonymous', 'Do not use the built-in logins')
     .option('--proxy <url>', 'HTTP(S)/SOCKS proxy')
     .option('--ytdlp-path <file>', 'Use this yt-dlp binary')
     .option('-v, --verbose', 'Verbose logging')
@@ -164,7 +161,7 @@ export async function main(argv: string[]): Promise<number> {
       .option('-o, --output <path>', 'Output file or folder')
       .option('--overwrite', 'Replace an existing file')
       .option('--cookies <file>', 'Your own Netscape cookies.txt')
-      .option('--anonymous', 'Do not use the built-in YouTube session')
+      .option('--anonymous', 'Do not use the built-in logins')
       .option('--proxy <url>', 'HTTP(S)/SOCKS proxy')
       .option('--ytdlp-path <file>', 'Use this yt-dlp binary')
       .option('--gallerydl-path <file>', 'Use this gallery-dl binary')
@@ -182,6 +179,10 @@ export async function main(argv: string[]): Promise<number> {
       .option('--range <spec>', 'Which pictures, e.g. 1-10 or 3,5,9-')
       .option('--limit <n>', 'Stop after N pictures')
       .option('--sleep <seconds>', 'Pause between requests (be polite to sites)')
+      .option(
+        '--cookies-from-browser <spec>',
+        'Use the login of an installed browser: firefox, chrome:Profile 1 ...',
+      )
       .option('-n, --filename <format>', 'gallery-dl filename format, e.g. {id}_{num}.{extension}')
       .example('streamfetch-dl images https://www.reddit.com/r/EarthPorn/ --limit 20 -o ./pictures')
       .example('streamfetch-dl images https://imgur.com/a/xxxx --list'),

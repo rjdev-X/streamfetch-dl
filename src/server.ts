@@ -84,7 +84,7 @@ const HELP = {
   success: true,
   usage: '?action=<action>&url=<link>',
   actions: {
-    info: 'title, thumbnail and the available qualities',
+    info: 'title, thumbnail and the available qualities (photo posts: kind "picture" with the pictures; playlists: kind "playlist" with its items)',
     links: 'direct links, best first (optional &manifests=1)',
     formats: 'every format with all details',
     raw: 'the complete raw data from yt-dlp',
@@ -212,19 +212,50 @@ export function createHandler(
 
       switch (action) {
         case 'info': {
-          const info = await yt.getInfo(checkUrl(params.get('url'), config.allowedHosts), { signal: sig });
+          const target = await yt.resolve(checkUrl(params.get('url'), config.allowedHosts), { signal: sig });
+          if (target.kind === 'playlist') {
+            const list = target.playlist;
+            return send(res, 200, {
+              success: true,
+              data: {
+                kind: 'playlist',
+                id: list.id,
+                title: list.title,
+                author: list.author,
+                extractor: list.extractor,
+                count: list.entries.length,
+                hasPictures: list.hasPictures ?? false,
+                entries: list.entries.slice(0, 100).map((e) => ({
+                  id: e.id,
+                  title: e.title,
+                  url: e.url,
+                  durationSec: e.durationSec,
+                })),
+                hint: 'This link holds several items. Use action=extract for the structure, action=images to save the pictures, or call action=info on one entry url.',
+              },
+            });
+          }
+          const info = target.info;
           return send(res, 200, {
             success: true,
             data: {
+              // 'picture' = a photo post: no video or audio, use action=images (or the pictures listed here).
+              kind: info.pictureOnly ? 'picture' : 'video',
               id: info.id,
               title: info.title,
               author: info.author,
               durationSec: info.durationSec,
-              thumbnail: info.thumbnails.at(-1)?.url,
+              thumbnail: (info.pictureOnly ? info.thumbnails[0] : info.thumbnails.at(-1))?.url,
               isLive: info.isLive,
               extractor: info.extractor,
               qualities: info.qualities,
               audioQualities: info.audioQualities,
+              ...(info.pictureOnly
+                ? {
+                    pictureOnly: true,
+                    pictures: info.thumbnails.map(({ url, width, height }) => ({ url, width, height })),
+                  }
+                : {}),
             },
           });
         }

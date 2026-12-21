@@ -52,7 +52,7 @@ function number(value: Value, name: string, min: number, max: number): number | 
 async function withClient(
   flags: ToolFlags,
   task: (yt: StreamFetch, settings: CliSettings, signal: AbortSignal) => Promise<number>,
-  /** False for work that never touches YouTube (pictures, local files): the built-in session is not even fetched. */
+  /** False for work that never touches a site's login (gif, frame, convert): the cookie server is not even contacted. */
   needsSession = true,
 ): Promise<number> {
   const controller = new AbortController();
@@ -91,6 +91,9 @@ function galleryOptions(flags: ToolFlags, signal: AbortSignal): ImagesOptions {
     ...(limit !== undefined ? { limit: Math.floor(limit) } : {}),
     ...(sleep !== undefined ? { sleep } : {}),
     ...(typeof flags.cookies === 'string' && flags.cookies ? { cookiesFile: flags.cookies } : {}),
+    ...(typeof flags.cookiesFromBrowser === 'string' && flags.cookiesFromBrowser
+      ? { cookiesFromBrowser: flags.cookiesFromBrowser }
+      : {}),
   };
 }
 
@@ -102,20 +105,23 @@ async function saveGallery(yt: StreamFetch, url: string, options: DownloadImages
   for (const file of result.files) process.stdout.write(`${file}\n`);
   const skipped = result.skipped.length ? `, ${result.skipped.length} already there` : '';
   (result.count ? success : warn)(`Saved ${plural(result.count, 'picture')}${skipped} in ${result.dir}`);
+  if (result.source === 'thumbnail') {
+    warn('gallery-dl cannot be used for this link here, so only the one picture yt-dlp found was saved.');
+  }
   return EXIT.OK;
 }
 
 /** Used by the normal download command when yt-dlp does not know a link: hand it to gallery-dl. */
 export async function downloadGalleries(
   yt: StreamFetch,
-  galleries: { url: string; error: unknown }[],
+  galleries: { url: string; error: unknown; pictures?: boolean }[],
   flags: RawFlags,
   settings: CliSettings,
   signal: AbortSignal,
   listOnly: boolean,
 ): Promise<number> {
   let code: number = EXIT.OK;
-  for (const { url, error: original } of galleries) {
+  for (const { url, error: original, pictures } of galleries) {
     try {
       const options = galleryOptions(flags, signal);
       if (listOnly) {
@@ -124,7 +130,13 @@ export async function downloadGalleries(
         else process.stdout.write(`${renderImageList(list)}\n`);
         continue;
       }
-      say(`${pc.dim('yt-dlp does not know this link; trying gallery-dl for pictures…')}`);
+      say(
+        pc.dim(
+          pictures
+            ? 'This link holds pictures: saving them with gallery-dl…'
+            : 'yt-dlp does not know this link; trying gallery-dl for pictures…',
+        ),
+      );
       await saveGallery(yt, url, {
         ...options,
         ...(settings.download.outputDir ? { outputDir: settings.download.outputDir } : {}),
@@ -158,27 +170,23 @@ function renderImageList(list: Awaited<ReturnType<StreamFetch['images']>>): stri
 }
 
 export function runImages(url: string | undefined, flags: ToolFlags): Promise<number> {
-  return withClient(
-    flags,
-    async (yt, settings, signal) => {
-      const link = requireArg(url, 'streamfetch-dl images <url> [--list] [--range 1-10] [-o ./pics]');
-      const options = galleryOptions(flags, signal);
-      if (flags.list || flags.json) {
-        const list = await yt.images(link, options);
-        process.stdout.write(
-          flags.json ? `${JSON.stringify(stripRaw(list), null, 2)}\n` : `${renderImageList(list)}\n`,
-        );
-        return EXIT.OK;
-      }
-      return saveGallery(yt, link, {
-        ...options,
-        ...(settings.download.outputDir ? { outputDir: settings.download.outputDir } : {}),
-        ...(settings.download.filename ? { filename: settings.download.filename } : {}),
-        ...(settings.download.overwrite ? { overwrite: true } : {}),
-      });
-    },
-    false,
-  );
+  return withClient(flags, async (yt, settings, signal) => {
+    const link = requireArg(url, 'streamfetch-dl images <url> [--list] [--range 1-10] [-o ./pics]');
+    const options = galleryOptions(flags, signal);
+    if (flags.list || flags.json) {
+      const list = await yt.images(link, options);
+      process.stdout.write(
+        flags.json ? `${JSON.stringify(stripRaw(list), null, 2)}\n` : `${renderImageList(list)}\n`,
+      );
+      return EXIT.OK;
+    }
+    return saveGallery(yt, link, {
+      ...options,
+      ...(settings.download.outputDir ? { outputDir: settings.download.outputDir } : {}),
+      ...(settings.download.filename ? { filename: settings.download.filename } : {}),
+      ...(settings.download.overwrite ? { overwrite: true } : {}),
+    });
+  });
 }
 
 // ───────────────────────────── gif / frame / convert (ffmpeg) ─────────────────────────────

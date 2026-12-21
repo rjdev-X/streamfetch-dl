@@ -16,7 +16,15 @@ export interface FakeYtDlp {
  */
 export async function createFakeYtDlp(
   info: Record<string, unknown>,
-  options: { botCheckWhenCookieIncludes?: string } = {},
+  options: {
+    botCheckWhenCookieIncludes?: string;
+    /**
+     * Answer with the video but only a storyboard picture (no audio or video) and a WARNING line, like YouTube does for
+     * a login it only gives SABR streams, or when the challenge cannot be solved. `anonymous` also applies it when no
+     * cookies file is given.
+     */
+    noFormats?: { whenCookieIncludes?: string; anonymous?: boolean; warning: string };
+  } = {},
 ): Promise<FakeYtDlp> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'streamfetch-dl-fake-ytdlp-'));
   const log = path.join(dir, 'calls.jsonl');
@@ -34,6 +42,13 @@ if (i !== -1) { try { entry.cookies = fs.readFileSync(argv[i + 1], 'utf8'); } ca
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + '\\n');
 const refuse = ${JSON.stringify(options.botCheckWhenCookieIncludes ?? '')};
 if (refuse && entry.cookies && entry.cookies.includes(refuse)) { process.stderr.write("ERROR: [youtube] abc: Sign in to confirm you're not a bot\\n"); process.exit(1); }
+const empty = ${JSON.stringify(options.noFormats ?? null)};
+if (empty && argv.includes('-J') && ((empty.whenCookieIncludes && entry.cookies && entry.cookies.includes(empty.whenCookieIncludes)) || (empty.anonymous && !entry.cookies))) {
+  const info = ${JSON.stringify(info)};
+  info.formats = [{ format_id: 'sb0', ext: 'mhtml', protocol: 'mhtml', url: 'https://i.ytimg.com/sb/abc/storyboard3_L0/default.jpg', vcodec: 'none', acodec: 'none', format_note: 'storyboard', width: 48, height: 27 }];
+  process.stderr.write('WARNING: ' + empty.warning + '\\n');
+  process.stdout.write(JSON.stringify(info)); process.exit(0);
+}
 if (argv.includes('--list-extractors')) { console.log('youtube\\nvimeo\\ngeneric'); process.exit(0); }
 if (argv.includes('-J')) { process.stdout.write(${JSON.stringify(JSON.stringify(info))}); process.exit(0); }
 process.stderr.write('ERROR: fake yt-dlp cannot do this\\n');

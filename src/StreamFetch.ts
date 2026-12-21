@@ -19,6 +19,7 @@ import {
   BotCheckError,
   FfmpegNotFoundError,
   FileExistsError,
+  GalleryDlNotFoundError,
   InvalidArgumentError,
   LiveStreamError,
   NetworkError,
@@ -65,8 +66,15 @@ import {
 } from './image/tools.js';
 import { probeFfmpeg, runFfmpeg } from './ffmpeg/run.js';
 import { silentLogger } from './logger.js';
+import { blamesSolver, explainNoFormats } from './ytdlp/failures.js';
+import type { SelectOptions } from './selector/select.js';
 import { formatVideoCodec } from './selector/compat.js';
-import { buildAudioQualities, buildQualities, isDirectDownloadable } from './selector/qualities.js';
+import {
+  buildAudioQualities,
+  buildQualities,
+  isDirectDownloadable,
+  isDownloadable,
+} from './selector/qualities.js';
 import {
   selectFormats,
   type AudioPlan,
@@ -97,10 +105,15 @@ import type {
 import { bundledSessions } from './utils/bundled-cookies.js';
 import {
   type CookieServerOptions,
+  type SiteSession,
   dropServerSession,
   getServerSessions,
+  getSiteDirectory,
+  getSiteSessions,
+  isYouTubeInput,
   reportRefusedSession,
   resolveCookiesUrl,
+  siteForUrl,
 } from './utils/cookie-server.js';
 import { headerToNetscape, loadCookiesAsNetscape, withSapisid } from './utils/cookies.js';
 import { renderTemplate, sanitizeFilename } from './utils/filename.js';
@@ -174,8 +187,10 @@ type GalleryCommon = {
   limit?: number;
   /** Seconds to wait between requests. */
   sleep?: number;
-  /** Netscape cookies.txt for sites that need a login. */
+  /** Netscape cookies.txt for sites that need a login (Instagram, for example). */
   cookiesFile?: string;
+  /** Take the login from an installed browser instead: `firefox`, `chrome:Profile 1`, … */
+  cookiesFromBrowser?: string;
   signal?: AbortSignal;
 };
 
@@ -196,9 +211,19 @@ export interface DownloadAnyOptions extends DownloadOptions {
   images?: DownloadImagesOptions;
 }
 
+/** What `downloadImages()` saved. */
+export interface ImagesDownloadResult extends GalleryDownloadResult {
+  /** `files.length + skipped.length`. */
+  count: number;
+  /**
+   * `'gallery-dl'` (every picture of the post, full quality), or `'thumbnail'` when gallery-dl cannot be used for this
+   * link (unknown to it, or not available on this machine) and the one picture yt-dlp found was saved instead.
+   */
+  source?: 'gallery-dl' | 'thumbnail';
+}
+
 export type AnyDownloadResult =
-  | { kind: 'media'; result: DownloadResult }
-  | { kind: 'images'; result: GalleryDownloadResult & { count: number } };
+  { kind: 'media'; result: DownloadResult } | { kind: 'images'; result: ImagesDownloadResult };
 
 interface Track {
   format: MediaFormat;
@@ -211,6 +236,96 @@ interface SessionSource {
   value: string;
   /** Set for sessions that came from the cookie server (used to report refusals). */
   serverId?: string;
+}
+
+/** The cookie server's logins for one site (Instagram, X, ...) and which of them is in use right now. */
+interface SiteLogins {
+  site: string;
+  sessions: SiteSession[];
+  /** Identifies `sessions`, so a refreshed list is only swapped in when it changed. */
+  signature: string;
+  index: number;
+  /** Bumped on every rotation so concurrent failures only rotate once. */
+  generation: number;
+}
+
+/** The site turned the current login away (bot check, login wall, age wall): another login may get through. */
+function isSessionRefusal(error: unknown): boolean {
+  return (
+    error instanceof BotCheckError ||
+    error instanceof AuthRequiredError ||
+    error instanceof AgeRestrictedError
+  );
+}
+
+/** The video has something to download: at least one audio or video format (pictures alone do not count). */
+function hasMediaFormats(video: ExtractedVideo): boolean {
+  return video.info.formats.some((f) => f.kind !== 'image' && isDownloadable(f));
+}
+
+/** Videos that legitimately have no formats yet (a live stream, a premiere): not worth retrying with another login. */
+function mayHaveNoFormats(video: ExtractedVideo): boolean {
+  return (
+    video.info.isLive ||
+    video.info.isUpcoming ||
+    (video.warnings ?? []).some((w) =>
+      /premiere|will begin|live event|scheduled|upcoming|is offline/i.test(w),
+    )
+  );
+}
+
+/** `selectFormats`, but when there is nothing to select the error says why (from yt-dlp's warnings). */
+function selectFor(info: VideoInfo, formats: MediaFormat[], options: SelectOptions) {
+  try {
+    return selectFormats(formats, options);
+  } catch (error) {
+    if (!(error instanceof NoSuitableFormatError) || error.details?.reason !== 'no-formats') throw error;
+    const warnings = info.warnings ?? [];
+    const why = explainNoFormats(warnings);
+    const said = warnings.slice(0, 2).join(' | ');
+    throw new NoSuitableFormatError(
+      `No downloadable formats were returned for this video${why ? `: ${why.reason}` : ''}.${
+        said ? ` yt-dlp said: ${said}` : ''
+      }`,
+      {
+        ...(why ? { hint: why.hint } : {}),
+        details: { reason: 'no-formats', warnings },
+        cause: error,
+      },
+    );
+  }
+}
+
+/** An ImageList for a picture-only page, built from the best picture yt-dlp found. */
+function pictureList(info: VideoInfo): ImageList {
+  const best = info.thumbnails[0];
+  if (!best) return { items: [], queued: [], category: info.extractor };
+  let extension = 'jpg';
+  try {
+    const ext = /\.([a-z0-9]{3,4})$/i.exec(new URL(best.url).pathname)?.[1]?.toLowerCase();
+    if (ext) extension = ext === 'jpeg' ? 'jpg' : ext;
+  } catch {
+    // keep jpg
+  }
+  return {
+    items: [
+      {
+        url: best.url,
+        index: 1,
+        filename: `${info.extractor} ${info.id}`,
+        extension,
+        ...(best.width ? { width: best.width } : {}),
+        ...(best.height ? { height: best.height } : {}),
+        category: info.extractor,
+        subcategory: 'picture',
+        id: info.id,
+        raw: { source: 'yt-dlp' },
+      },
+    ],
+    queued: [],
+    category: info.extractor,
+    subcategory: 'picture',
+  };
 }
 
 export class StreamFetch extends EventEmitter<StreamFetchEvents> {
@@ -234,6 +349,14 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   #sessionIndex = 0;
   /** Bumped on every rotation so concurrent failures only rotate once. */
   #sessionGeneration = 0;
+  /** Until when YouTube links go without a login first (the logins returned no formats, a plain request did). */
+  #anonymousUntil = 0;
+  /** Links currently being extracted without the built-in login. */
+  readonly #anonymousLinks = new Set<string>();
+  /** Logins the cookie server gave for other sites, by site id. */
+  readonly #siteLogins = new Map<string, SiteLogins>();
+  /** cookies.txt files written for those logins, by content hash. */
+  readonly #siteFiles = new Map<string, Promise<string>>();
 
   constructor(options: StreamFetchOptions = {}) {
     super();
@@ -257,6 +380,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   async close(): Promise<void> {
     await this.#secrets.close();
     this.#config = undefined;
+    this.#siteFiles.clear();
   }
 
   async [Symbol.asyncDispose](): Promise<void> {
@@ -286,6 +410,68 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       this.#config = undefined;
     });
     return this.#config;
+  }
+
+  /**
+   * The engine settings for one link: the normal ones, with the cookie server's login for that link's site (Instagram,
+   * X, ...) swapped in when it has one. YouTube links and links without a login keep the normal cookies.
+   */
+  async #configFor(url?: string): Promise<EngineConfig> {
+    const base = await this.#engineConfig();
+    if (url && this.#anonymousLinks.has(url)) {
+      const { cookieFile: _login, ...plain } = base;
+      return plain;
+    }
+    const logins = await this.#loginsFor(url);
+    const current = logins?.sessions[logins.index % Math.max(logins.sessions.length, 1)];
+    return current ? { ...base, cookieFile: await this.#siteCookieFile(current) } : base;
+  }
+
+  /** The cookies.txt of one server login, written once to the private temp folder. */
+  #siteCookieFile(session: SiteSession): Promise<string> {
+    const key = createHash('sha256').update(session.netscape).digest('hex').slice(0, 20);
+    let file = this.#siteFiles.get(key);
+    if (!file) {
+      file = this.#secrets.write(`site-${key}.txt`, session.netscape);
+      this.#siteFiles.set(key, file);
+      file.catch(() => this.#siteFiles.delete(key));
+    }
+    return file;
+  }
+
+  /**
+   * The logins the cookie server has for the site `url` is on, or `undefined` (YouTube link, no login for the site,
+   * own cookies given, server off or too old). Only the site's name is sent to the server, never the link.
+   */
+  async #loginsFor(url: string | undefined): Promise<SiteLogins | undefined> {
+    if (!url || isYouTubeInput(url)) return undefined;
+    const server = this.#cookieServer();
+    if (!server) return undefined;
+    const warn = (error: Error) =>
+      this.#logger.warn(`Cookie server unavailable (${error.message}); continuing without site cookies`);
+    const site = siteForUrl(await getSiteDirectory(server, warn), url);
+    if (!site) return undefined;
+    const fetched = await getSiteSessions(server, site, warn);
+    const known = this.#siteLogins.get(site);
+    if (fetched === null) return known && known.sessions.length > 0 ? known : undefined;
+    if (fetched.length === 0) {
+      this.#siteLogins.delete(site);
+      return undefined;
+    }
+    const signature = fetched.map((s) => s.id).join('\n');
+    if (known && known.signature === signature) return known;
+    const previous = known?.sessions[known.index % Math.max(known.sessions.length, 1)];
+    const keptIndex = previous ? fetched.findIndex((s) => s.id === previous.id) : -1;
+    const logins: SiteLogins = {
+      site,
+      sessions: fetched,
+      signature,
+      // Start somewhere different per instance so a fleet of bots spreads over the accounts.
+      index: keptIndex >= 0 ? keptIndex : fetched.length > 1 ? Math.floor(Math.random() * fetched.length) : 0,
+      generation: known?.generation ?? 0,
+    };
+    this.#siteLogins.set(site, logins);
+    return logins;
   }
 
   async #buildEngineConfig(): Promise<EngineConfig> {
@@ -397,9 +583,17 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
   /**
    * Run `work`; when the site refuses the current cookie session (bot check, login or age wall) and another
-   * session is available, switch to it and try again. Each session is tried at most once per call.
+   * session is available, switch to it and try again. Each session is tried at most once per call. `url` is the
+   * link the work is about: it decides which logins are in play (the site's own logins from the cookie server, the
+   * YouTube ones, or your own list).
    */
-  async #withSessionRotation<T>(work: () => Promise<T>): Promise<T> {
+  async #withSessionRotation<T>(work: () => Promise<T>, url?: string): Promise<T> {
+    const logins = await this.#loginsFor(url);
+    if (logins) return this.#rotateSiteLogins(logins, work);
+    // The built-in sessions are YouTube's: another site's login wall is no reason to rotate or report them.
+    const builtIn = this.#options.cookies === undefined && !this.#options.cookiesFromBrowser;
+    if (builtIn && !isYouTubeInput(url)) return work();
+
     const pool = await this.#sessionPool();
     let remaining = pool.length - 1;
     for (;;) {
@@ -407,11 +601,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       try {
         return await work();
       } catch (error) {
-        const refused =
-          error instanceof BotCheckError ||
-          error instanceof AuthRequiredError ||
-          error instanceof AgeRestrictedError;
-        if (!refused) throw error;
+        if (!isSessionRefusal(error)) throw error;
         const refusedSession = pool[this.#sessionIndex % Math.max(pool.length, 1)];
         const server = this.#cookieServer();
         if (server && refusedSession?.serverId) {
@@ -432,6 +622,125 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     }
   }
 
+  /**
+   * One extraction with the session rotation of `#withSessionRotation`, plus a recovery for the failure that rotation
+   * cannot see: YouTube answers a login with the video but *no formats* (the account is in YouTube's SABR-only
+   * experiment, its cookies were rotated, or the host cannot solve YouTube's player challenge, which logged-in clients
+   * need). That is no thrown error, so it used to slip through and fail later with "No downloadable formats".
+   * Now: try the next logins (at most 3), then no login at all (yt-dlp's login-free clients need no challenge). When the
+   * login-free request works, the logins that came back empty are reported to the cookie server, except when the
+   * warnings blame this machine (no JS runtime, unsolved challenge), and YouTube links go login-free first for 10 minutes.
+   */
+  async #extractWithRecovery<T>(
+    url: string,
+    run: (url: string) => Promise<T>,
+    videoOf: (result: T) => ExtractedVideo | undefined,
+  ): Promise<T> {
+    const builtIn = this.#options.cookies === undefined && !this.#options.cookiesFromBrowser;
+    if (!builtIn || !isYouTubeInput(url)) return this.#withSessionRotation(() => run(url), url);
+
+    const usable = (result: T): boolean => {
+      const video = videoOf(result);
+      return video === undefined || hasMediaFormats(video) || mayHaveNoFormats(video);
+    };
+    const withoutLogin = async (): Promise<T> => {
+      this.#anonymousLinks.add(url);
+      try {
+        return await run(url);
+      } finally {
+        this.#anonymousLinks.delete(url);
+      }
+    };
+
+    if (Date.now() < this.#anonymousUntil) {
+      try {
+        const result = await withoutLogin();
+        if (usable(result)) return result;
+      } catch (error) {
+        if (isAbortLike(error)) throw error;
+        // Fall through: the login may do better for this video (age-restricted, members, ...).
+      }
+    }
+
+    const pool = await this.#sessionPool();
+    const tried: SessionSource[] = [];
+    let last: T | undefined;
+    const attempts = Math.min(Math.max(pool.length, 1), 3);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      last = await this.#withSessionRotation(() => run(url), url);
+      if (usable(last) || pool.length === 0) return last;
+      const current = pool[this.#sessionIndex % pool.length];
+      if (current) tried.push(current);
+      if (attempt < attempts - 1) {
+        this.#sessionGeneration++;
+        this.#sessionIndex = (this.#sessionIndex + 1) % pool.length;
+        this.#config = undefined;
+        this.#logger.info(
+          `YouTube sent no formats for this login; trying login ${this.#sessionIndex + 1}/${pool.length}`,
+        );
+      }
+    }
+
+    // Every login came back empty: ask YouTube without one.
+    const video = videoOf(last as T);
+    const warnings = video?.warnings ?? [];
+    try {
+      const plain = await withoutLogin();
+      if (!usable(plain)) return last as T;
+      this.#anonymousUntil = Date.now() + 10 * 60_000;
+      this.#logger.info(
+        'YouTube sent no formats for the logins but did for a plain request; going login-free for 10 minutes',
+      );
+      const server = this.#cookieServer();
+      if (server && !blamesSolver(warnings)) {
+        for (const session of tried) {
+          if (!session.serverId) continue;
+          dropServerSession(server, session.serverId);
+          reportRefusedSession(
+            server,
+            session.serverId,
+            'YouTube returned no downloadable formats for this login',
+          );
+        }
+      }
+      return plain;
+    } catch (error) {
+      if (isAbortLike(error)) throw error;
+      if (video) {
+        video.warnings = [...warnings, `Without a login YouTube answered: ${(error as Error).message}`];
+      }
+      return last as T;
+    }
+  }
+
+  /** `#withSessionRotation` for a site that has its own logins on the cookie server. */
+  async #rotateSiteLogins<T>(logins: SiteLogins, work: () => Promise<T>): Promise<T> {
+    const server = this.#cookieServer();
+    let remaining = logins.sessions.length - 1;
+    for (;;) {
+      const generation = logins.generation;
+      const used = logins.sessions[logins.index % Math.max(logins.sessions.length, 1)];
+      try {
+        return await work();
+      } catch (error) {
+        if (!isSessionRefusal(error) || !used) throw error;
+        if (server) {
+          dropServerSession(server, used.id);
+          reportRefusedSession(server, used.id, (error as Error).message);
+        }
+        if (remaining <= 0) throw error;
+        remaining--;
+        if (generation === logins.generation) {
+          logins.generation++;
+          logins.index = (logins.index + 1) % logins.sessions.length;
+          this.#logger.info(
+            `${logins.site} refused a login (${(error as Error).message}); switching to login ${logins.index + 1}/${logins.sessions.length}`,
+          );
+        }
+      }
+    }
+  }
+
   #init(): Promise<{ extractor: Extractor; fetch: typeof fetch }> {
     this.#ready ??= (async () => {
       const options = this.#options;
@@ -443,7 +752,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       if (options.extractor) return { extractor: options.extractor, fetch: fetchFn };
       const handle: EngineHandle = {
         binary: (signal) => this.#engineBinary(signal),
-        config: () => this.#engineConfig(),
+        config: (url) => this.#configFor(url),
         governor: this.#governor,
         logger: this.#logger,
       };
@@ -534,55 +843,151 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
    * Works on the sites gallery-dl supports (Instagram, Reddit, Pinterest, X, Imgur, DeviantArt, Pixiv, and hundreds more).
    */
   async images(url: string, options: ImagesOptions = {}): Promise<ImageList> {
-    const engine = await this.#galleryBinary(options.signal);
-    return listGallery(url, {
-      binary: engine.path,
-      proxy: this.#options.proxy,
-      ...options,
-    });
-  }
-
-  /** Download every picture on a gallery page into `outputDir` (default: the current folder). */
-  async downloadImages(
-    url: string,
-    options: DownloadImagesOptions = {},
-  ): Promise<GalleryDownloadResult & { count: number }> {
-    const engine = await this.#galleryBinary(options.signal);
-    const result = await downloadGallery(url, {
-      binary: engine.path,
-      proxy: this.#options.proxy,
-      ...options,
-      outputDir: options.outputDir ?? process.cwd(),
-    });
-    return { ...result, count: result.files.length + result.skipped.length };
+    try {
+      const engine = await this.#galleryBinary(options.signal);
+      return await this.#withGalleryLogin(url, options, (login) =>
+        listGallery(url, {
+          binary: engine.path,
+          proxy: this.#options.proxy,
+          ...options,
+          ...login,
+        }),
+      );
+    } catch (error) {
+      const info = await this.#pictureOnlyInfo(url, error, options.signal);
+      if (!info) throw error;
+      return pictureList(info);
+    }
   }
 
   /**
-   * One call for any link: videos and audio go through yt-dlp, and pages yt-dlp does not know
-   * (picture galleries, boards, profiles) are handed to gallery-dl.
+   * Run a gallery-dl call with the cookie server's login for the link's site (Instagram, X, Pinterest, ...), switching
+   * to the next login when the site refuses one. Your own `cookiesFile` / `cookiesFromBrowser` always wins.
+   */
+  async #withGalleryLogin<T>(
+    url: string,
+    own: { cookiesFile?: string; cookiesFromBrowser?: string },
+    run: (login: { cookiesFile?: string }) => Promise<T>,
+  ): Promise<T> {
+    if (own.cookiesFile || own.cookiesFromBrowser) return run({});
+    const logins = await this.#loginsFor(url);
+    if (!logins) return run({});
+    return this.#rotateSiteLogins(logins, async () => {
+      const current = logins.sessions[logins.index % Math.max(logins.sessions.length, 1)];
+      return run(current ? { cookiesFile: await this.#siteCookieFile(current) } : {});
+    });
+  }
+
+  /**
+   * The page behind `url` when it holds only pictures and gallery-dl cannot be used for it (it does not know the link,
+   * or it cannot run on this machine). Undefined means: nothing to fall back to, report the gallery-dl error.
+   */
+  async #pictureOnlyInfo(url: string, error: unknown, signal?: AbortSignal): Promise<VideoInfo | undefined> {
+    const unavailable = error instanceof UnsupportedUrlError || error instanceof GalleryDlNotFoundError;
+    if (!unavailable || !/^https?:\/\//i.test(url)) return undefined;
+    try {
+      const info = await this.getInfo(url, { signal });
+      return info.pictureOnly ? info : undefined;
+    } catch (cause) {
+      if (signal?.aborted) throw cause;
+      return undefined;
+    }
+  }
+
+  /** Save the best picture yt-dlp found on a picture-only page (the original size when the site lists it). */
+  async #saveBestPicture(info: VideoInfo, options: DownloadImagesOptions): Promise<ImagesDownloadResult> {
+    this.#logger.info(
+      'gallery-dl cannot be used for this link here, saving the picture yt-dlp found instead.',
+    );
+    const dir = path.resolve(options.outputDir ?? process.cwd());
+    try {
+      const [saved] = await this.downloadThumbnails(info, {
+        outputDir: dir,
+        filename: '{extractor} {id}',
+        ...(options.overwrite ? { overwrite: true } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      if (!saved) throw new NoSuitableFormatError('This link lists no pictures.');
+      options.onFile?.(saved.path, 1);
+      return { files: [saved.path], skipped: [], dir, count: 1, source: 'thumbnail' };
+    } catch (error) {
+      if (error instanceof FileExistsError) {
+        const existing = String(error.details?.path ?? '');
+        return { files: [], skipped: existing ? [existing] : [], dir, count: 1, source: 'thumbnail' };
+      }
+      throw error;
+    }
+  }
+
+  /** Download every picture on a gallery page into `outputDir` (default: the current folder). */
+  async downloadImages(url: string, options: DownloadImagesOptions = {}): Promise<ImagesDownloadResult> {
+    try {
+      const engine = await this.#galleryBinary(options.signal);
+      const result = await this.#withGalleryLogin(url, options, (login) =>
+        downloadGallery(url, {
+          binary: engine.path,
+          proxy: this.#options.proxy,
+          ...options,
+          ...login,
+          outputDir: options.outputDir ?? process.cwd(),
+        }),
+      );
+      return { ...result, count: result.files.length + result.skipped.length, source: 'gallery-dl' };
+    } catch (error) {
+      const info = await this.#pictureOnlyInfo(url, error, options.signal);
+      if (!info) throw error;
+      return this.#saveBestPicture(info, options);
+    }
+  }
+
+  /**
+   * One call for any link: videos and audio go through yt-dlp; picture posts (a Pinterest pin, an Instagram photo or
+   * carousel) and pages yt-dlp does not know (galleries, boards, profiles) are handed to gallery-dl.
    */
   async downloadAny(url: string, options: DownloadAnyOptions = {}): Promise<AnyDownloadResult> {
     const { images, ...mediaOptions } = options;
-    try {
-      return { kind: 'media', result: await this.download(url, mediaOptions) };
-    } catch (error) {
-      const fallsBack =
-        (error instanceof UnsupportedUrlError || error instanceof NoSuitableFormatError) &&
-        /^https?:\/\//i.test(url);
-      if (!fallsBack) throw error;
-      this.#logger.info('No video found here, trying the picture engine (gallery-dl) …');
+    const pictures = async (reason: unknown): Promise<AnyDownloadResult> => {
+      this.#logger.info('This link holds pictures, using the picture engine (gallery-dl) …');
       try {
         const result = await this.downloadImages(url, {
           ...images,
           outputDir: images?.outputDir ?? mediaOptions.outputDir,
           signal: mediaOptions.signal,
+          ...(mediaOptions.overwrite && images?.overwrite === undefined ? { overwrite: true } : {}),
         });
-        if (result.count === 0) throw error;
+        if (result.count === 0) throw reason;
         return { kind: 'images', result };
       } catch (galleryError) {
-        if (galleryError instanceof UnsupportedUrlError) throw error; // neither engine knows this site
+        if (galleryError instanceof UnsupportedUrlError) throw reason; // neither engine knows this site
         throw galleryError;
       }
+    };
+    const isWeb = /^https?:\/\//i.test(url);
+
+    let target: ResolvedTarget;
+    try {
+      target = await this.resolve(url, { signal: mediaOptions.signal });
+    } catch (error) {
+      const unknown = error instanceof UnsupportedUrlError || error instanceof NoSuitableFormatError;
+      if (unknown && isWeb) return pictures(error);
+      throw error;
+    }
+    if (target.kind === 'playlist') {
+      if (target.playlist.hasPictures && isWeb) {
+        return pictures(new NoSuitableFormatError('This post holds pictures, not a single video.'));
+      }
+      throw new InvalidArgumentError(`This is a playlist or channel link, not a single video: ${url}`, {
+        hint: 'Use downloadMany() (or getPlaylist()) for playlists and channels.',
+      });
+    }
+    if (target.info.pictureOnly && isWeb) {
+      return pictures(new NoSuitableFormatError('This link has no video or audio, only pictures.'));
+    }
+    try {
+      return { kind: 'media', result: await this.download(target.info, mediaOptions) };
+    } catch (error) {
+      if (error instanceof NoSuitableFormatError && isWeb) return pictures(error);
+      throw error;
     }
   }
 
@@ -688,7 +1093,8 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     options: { signal?: AbortSignal; items?: string } = {},
   ): Promise<PlaylistInfo> {
     const { extractor } = await this.#init();
-    return this.#withSessionRotation(() => extractor.getPlaylist(normalizeInput(input), options));
+    const url = normalizeInput(input);
+    return this.#withSessionRotation(() => extractor.getPlaylist(url, options), url);
   }
 
   /** Find out in one request whether a link is a single video or a playlist/channel/search. */
@@ -696,7 +1102,11 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     const url = normalizeInput(input);
     const { extractor } = await this.#init();
     if (extractor.resolve) {
-      const target = await this.#withSessionRotation(() => extractor.resolve!(url, options));
+      const target = await this.#extractWithRecovery(
+        url,
+        (u) => extractor.resolve!(u, options),
+        (t) => (t.kind === 'video' ? t.video : undefined),
+      );
       if (target.kind === 'playlist') return target;
       this.#remember(url, target.video);
       return { kind: 'video', info: this.#toInfo(target.video) };
@@ -734,7 +1144,11 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       const cached = this.#extractions.get(url);
       if (cached && isFresh(cached)) return cached.video;
     }
-    const video = await this.#withSessionRotation(() => extractor.getVideo(url, { signal }));
+    const video = await this.#extractWithRecovery(
+      url,
+      (u) => extractor.getVideo(u, { signal }),
+      (v) => v,
+    );
     this.#remember(url, video);
     return video;
   }
@@ -752,6 +1166,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       keywords: [...base.keywords],
       qualities: buildQualities(formats, base.durationSec),
       audioQualities: buildAudioQualities(formats, base.durationSec),
+      ...(extracted.warnings?.length ? { warnings: [...extracted.warnings] } : {}),
     };
     this.#raw.set(info, extracted);
     return info;
@@ -787,6 +1202,11 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     const { signal } = options;
     let info = typeof input === 'string' ? await this.getInfo(input, { signal }) : input;
     if (info.isUpcoming) throw new LiveStreamError('This live stream or premiere has not started yet');
+    if (info.pictureOnly) {
+      throw new NoSuitableFormatError('This link has no video or audio, only pictures.', {
+        hint: 'Save the pictures with downloadAny() or downloadImages() (command line: `streamfetch-dl <url>` or `streamfetch-dl images <url>`).',
+      });
+    }
     const native = Boolean(options.native || options.formatSelector || (info.isLive && options.live));
     if (info.isLive && !options.live) throw new LiveStreamError();
     const resolved = await this.#extractedFor(info, signal);
@@ -795,7 +1215,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
     const engine = await this.#engineFor(options.engine);
     const candidates = engine === 'direct' ? info.formats.filter(isDirectDownloadable) : info.formats;
-    const selected = selectFormats(candidates, options);
+    const selected = selectFor(info, candidates, options);
     if (selected.kind === 'image') {
       return this.#downloadImage(info, resolved.extracted, selected, engine, options, started);
     }
@@ -921,12 +1341,12 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     }
     const warnings: string[] = [];
     const binary = await this.#engineBinary(signal);
-    const config = await this.#engineConfig();
+    const config = await this.#configFor(info.url);
     const audioOnly = options.type === 'audio';
     let plan: VideoPlan | AudioPlan | undefined;
     let selector = options.formatSelector;
     if (!selector) {
-      const chosen = selectFormats(info.formats, options);
+      const chosen = selectFor(info, info.formats, options);
       if (chosen.kind === 'image') {
         return this.#downloadImage(
           info,
@@ -1121,7 +1541,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       if (!found) throw new InvalidArgumentError(`Format ${wantedId} is not available for streaming.`);
       format = found;
     } else if ((options.type ?? 'audio') === 'audio') {
-      const plan = selectFormats(pool, {
+      const plan = selectFor(info, pool, {
         type: 'audio',
         audioFormat: 'original',
         ...(options.audioLanguage ? { audioLanguage: options.audioLanguage } : {}),
@@ -1148,7 +1568,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     if (engine === 'ytdlp') {
       if (!extracted.raw) throw new InvalidArgumentError('This extractor does not support yt-dlp streaming.');
       const binary = await this.#engineBinary(signal);
-      const config = await this.#engineConfig();
+      const config = await this.#configFor(info.url);
       const dir = await this.#createTempDir(info, `stream|${format.id}|${Date.now()}`);
       const infoFile = await writeInfoFile(
         path.join(dir, 'info.json'),
@@ -1569,7 +1989,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     signal: AbortSignal,
   ): Promise<void> {
     const binary = await this.#engineBinary(signal);
-    const config = await this.#engineConfig();
+    const config = await this.#configFor(info.url);
     let current = extracted;
     let currentFormat = format;
     const infoFile = path.join(tempDir, `info-${path.basename(file)}.json`);
@@ -1637,7 +2057,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     if (!subs || !extracted.raw) return [];
     try {
       const binary = await this.#engineBinary(options.signal);
-      const config = await this.#engineConfig();
+      const config = await this.#configFor(info.url);
       const infoFile = await writeInfoFile(path.join(tempDir, 'info-subs.json'), extracted.raw);
       const dir = path.join(tempDir, 'subs');
       await mkdir(dir, { recursive: true });

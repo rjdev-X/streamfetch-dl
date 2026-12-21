@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { YtDlpNotFoundError, toAbortError } from '../errors.js';
+import { ffmpegEnv, ffmpegFromYtDlpArgs } from '../ffmpeg/env.js';
 
 export interface RunYtDlpOptions {
   binary: string;
@@ -86,6 +87,12 @@ function lineSplitter(onLine: (line: string) => void): { push(chunk: string): vo
   };
 }
 
+/** yt-dlp starts ffmpeg itself, so a static ffmpeg's environment fix has to be on yt-dlp's process. */
+function withFfmpegEnv(env: NodeJS.ProcessEnv, args: readonly string[]): NodeJS.ProcessEnv {
+  const ffmpeg = ffmpegFromYtDlpArgs(args);
+  return ffmpeg ? ffmpegEnv(ffmpeg, env) : env;
+}
+
 /** Spawn yt-dlp in its own process group, without a shell. */
 export function spawnYtDlp(
   binary: string,
@@ -95,7 +102,7 @@ export function spawnYtDlp(
   return spawn(binary, args, {
     windowsHide: true,
     stdio: ['ignore', options.stdout ?? 'pipe', 'pipe'],
-    env: options.env ?? ytdlpEnv(),
+    env: withFfmpegEnv(options.env ?? ytdlpEnv(), args),
     ...(options.cwd ? { cwd: options.cwd } : {}),
     // Own process group on POSIX so the whole tree can be signalled.
     detached: process.platform !== 'win32',
