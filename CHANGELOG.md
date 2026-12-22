@@ -5,6 +5,12 @@ automatic workflow list the engine versions they were tested with.
 
 ## Unreleased
 
+## 1.0.2 - 2026-12-22
+
+### Changed
+
+- Verified with yt-dlp 2026.12.12 and gallery-dl 1.32.23.
+
 ## 1.0.1 - 2026-12-21
 
 ### Added
