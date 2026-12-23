@@ -14,6 +14,7 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { StreamFetch } from './StreamFetch.js';
 import { isStreamFetchError } from './errors.js';
+import { isPrivateHost } from './utils/private-host.js';
 import type { AudioFormat, StreamFetchOptions } from './types.js';
 
 export interface HandlerOptions {
@@ -24,6 +25,11 @@ export interface HandlerOptions {
   apiKey?: string | string[];
   /** Only accept links on these sites, e.g. `['youtube.com', 'youtu.be']` (subdomains included). Strongly recommended for public servers. */
   allowedHosts?: string[];
+  /**
+   * Let callers point the server at private, loopback and link-local addresses (a home server, a lab network, tests).
+   * Off by default: on a public server it would let anyone reach your internal network through it.
+   */
+  allowPrivateHosts?: boolean;
   /** Downloads/streams running at once; more get HTTP 429. Default 2. */
   maxConcurrent?: number;
   /** Allow cross-origin browser calls: `true` for any site, or one origin. Default off. */
@@ -68,6 +74,22 @@ const STATUS: Record<string, number> = {
   RATE_LIMITED: 429,
   BOT_CHECK: 503,
   FILE_EXISTS: 409,
+  NETWORK: 502,
+  EXTRACTOR: 502,
+};
+
+const MIME: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  opus: 'audio/ogg',
+  ogg: 'audio/ogg',
+  flac: 'audio/flac',
+  wav: 'audio/wav',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  mka: 'audio/x-matroska',
 };
 
 class HttpError extends Error {
@@ -75,6 +97,7 @@ class HttpError extends Error {
     readonly status: number,
     message: string,
     readonly code = 'BAD_REQUEST',
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -96,20 +119,7 @@ const HELP = {
   },
 };
 
-function isPrivateHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.local') ||
-    host === '::1' ||
-    /^(fc|fd|fe80)/.test(host) ||
-    /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
-  );
-}
-
-function checkUrl(value: string | null, allowed: string[] | undefined): string {
+function checkUrl(value: string | null, allowed: string[] | undefined, allowPrivate = false): string {
   if (!value) throw new HttpError(400, 'url is required');
   let parsed: URL;
   try {
@@ -119,7 +129,7 @@ function checkUrl(value: string | null, allowed: string[] | undefined): string {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
     throw new HttpError(400, 'url must be a valid http(s) link', 'INVALID_URL');
-  if (isPrivateHost(parsed.hostname))
+  if (!allowPrivate && isPrivateHost(parsed.hostname))
     throw new HttpError(400, 'Links to private or local addresses are not allowed', 'INVALID_URL');
   if (allowed?.length) {
     const host = parsed.hostname.toLowerCase();
@@ -187,7 +197,7 @@ export function createHandler(
         return;
       }
       if (req.method !== 'GET' && req.method !== 'HEAD')
-        throw new HttpError(405, 'Use GET', 'METHOD_NOT_ALLOWED');
+        throw new HttpError(405, 'Use GET', 'METHOD_NOT_ALLOWED', { allow: 'GET, HEAD, OPTIONS' });
       const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
       if (keys.length) {
         const header = req.headers['x-api-key'];
@@ -212,7 +222,10 @@ export function createHandler(
 
       switch (action) {
         case 'info': {
-          const target = await yt.resolve(checkUrl(params.get('url'), config.allowedHosts), { signal: sig });
+          const target = await yt.resolve(
+            checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+            { signal: sig },
+          );
           if (target.kind === 'playlist') {
             const list = target.playlist;
             return send(res, 200, {
@@ -262,13 +275,19 @@ export function createHandler(
         case 'links':
           return send(res, 200, {
             success: true,
-            data: await yt.getLinks(checkUrl(params.get('url'), config.allowedHosts), {
-              manifests: params.get('manifests') === '1',
-              signal: sig,
-            }),
+            data: await yt.getLinks(
+              checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+              {
+                manifests: params.get('manifests') === '1',
+                signal: sig,
+              },
+            ),
           });
         case 'formats': {
-          const info = await yt.getInfo(checkUrl(params.get('url'), config.allowedHosts), { signal: sig });
+          const info = await yt.getInfo(
+            checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+            { signal: sig },
+          );
           const data = JSON.parse(
             JSON.stringify(
               {
@@ -285,7 +304,10 @@ export function createHandler(
           return send(res, 200, { success: true, data });
         }
         case 'raw': {
-          const raw = await yt.getRawInfo(checkUrl(params.get('url'), config.allowedHosts), { signal: sig });
+          const raw = await yt.getRawInfo(
+            checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+            { signal: sig },
+          );
           return send(res, 200, {
             success: true,
             data: JSON.parse(
@@ -298,11 +320,14 @@ export function createHandler(
         case 'extract': {
           const items = params.get('items') ?? undefined;
           if (items && !ITEMS.test(items)) throw new HttpError(400, 'invalid items', 'INVALID_ARGUMENT');
-          const tree = await yt.extract(checkUrl(params.get('url'), config.allowedHosts), {
-            depth: intParam(params, 'depth', 0, 3, 0),
-            ...(items ? { items } : {}),
-            signal: sig,
-          });
+          const tree = await yt.extract(
+            checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+            {
+              depth: intParam(params, 'depth', 0, 3, 0),
+              ...(items ? { items } : {}),
+              signal: sig,
+            },
+          );
           return send(res, 200, { success: true, data: tree });
         }
         case 'search': {
@@ -323,11 +348,14 @@ export function createHandler(
           const range = params.get('range') ?? undefined;
           if (range && !/^[\d,:\-\s]+$/.test(range))
             throw new HttpError(400, 'invalid range', 'INVALID_ARGUMENT');
-          const list = await yt.images(checkUrl(params.get('url'), config.allowedHosts), {
-            limit: intParam(params, 'limit', 1, 500, 50),
-            ...(range ? { range } : {}),
-            signal: sig,
-          });
+          const list = await yt.images(
+            checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts),
+            {
+              limit: intParam(params, 'limit', 1, 500, 50),
+              ...(range ? { range } : {}),
+              signal: sig,
+            },
+          );
           return send(res, 200, {
             success: true,
             data: { ...list, items: list.items.map(({ raw: _raw, ...item }) => item) },
@@ -342,8 +370,11 @@ export function createHandler(
           });
         }
         case 'stream': {
-          const url = checkUrl(params.get('url'), config.allowedHosts);
-          const type = params.get('type') === 'audio' ? 'audio' : 'video';
+          const url = checkUrl(params.get('url'), config.allowedHosts, config.allowPrivateHosts);
+          const wanted = params.get('type') ?? 'video';
+          if (wanted !== 'audio' && wanted !== 'video')
+            throw new HttpError(400, 'invalid type', 'INVALID_ARGUMENT');
+          const type = wanted;
           const quality = params.get('quality') ?? '1080p';
           const format = params.get('format') ?? (type === 'audio' ? 'mp3' : 'original');
           if (!QUALITY.test(quality)) throw new HttpError(400, 'invalid quality', 'INVALID_ARGUMENT');
@@ -391,7 +422,8 @@ export function createHandler(
               size = result.sizeBytes;
             }
             res.writeHead(200, {
-              'content-type': 'application/octet-stream',
+              'content-type':
+                MIME[path.extname(filename).slice(1).toLowerCase()] ?? 'application/octet-stream',
               'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
               ...(size ? { 'content-length': String(size) } : {}),
               'cache-control': 'no-store',
@@ -415,7 +447,12 @@ export function createHandler(
     } catch (error) {
       if (res.writableEnded) return;
       if (error instanceof HttpError)
-        return send(res, error.status, { success: false, code: error.code, error: error.message });
+        return send(
+          res,
+          error.status,
+          { success: false, code: error.code, error: error.message },
+          error.headers,
+        );
       if (isStreamFetchError(error)) {
         return send(res, STATUS[error.code] ?? 500, {
           success: false,

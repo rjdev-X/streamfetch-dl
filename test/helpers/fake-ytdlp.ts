@@ -21,9 +21,10 @@ export async function createFakeYtDlp(
     /**
      * Answer with the video but only a storyboard picture (no audio or video) and a WARNING line, like YouTube does for
      * a login it only gives SABR streams, or when the challenge cannot be solved. `anonymous` also applies it when no
-     * cookies file is given.
+     * cookies file is given. `bare` answers the way YouTube does when every player client failed (a bot check with
+     * `--ignore-no-formats-error`): no formats at all and no duration, only a thumbnail.
      */
-    noFormats?: { whenCookieIncludes?: string; anonymous?: boolean; warning: string };
+    noFormats?: { whenCookieIncludes?: string; anonymous?: boolean; warning: string; bare?: boolean };
   } = {},
 ): Promise<FakeYtDlp> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'streamfetch-dl-fake-ytdlp-'));
@@ -45,7 +46,8 @@ if (refuse && entry.cookies && entry.cookies.includes(refuse)) { process.stderr.
 const empty = ${JSON.stringify(options.noFormats ?? null)};
 if (empty && argv.includes('-J') && ((empty.whenCookieIncludes && entry.cookies && entry.cookies.includes(empty.whenCookieIncludes)) || (empty.anonymous && !entry.cookies))) {
   const info = ${JSON.stringify(info)};
-  info.formats = [{ format_id: 'sb0', ext: 'mhtml', protocol: 'mhtml', url: 'https://i.ytimg.com/sb/abc/storyboard3_L0/default.jpg', vcodec: 'none', acodec: 'none', format_note: 'storyboard', width: 48, height: 27 }];
+  if (empty.bare) { info.formats = []; delete info.duration; info.thumbnails = [{ url: 'https://i.ytimg.com/vi/abc123/maxresdefault.jpg', width: 1280, height: 720 }]; }
+  else info.formats = [{ format_id: 'sb0', ext: 'mhtml', protocol: 'mhtml', url: 'https://i.ytimg.com/sb/abc/storyboard3_L0/default.jpg', vcodec: 'none', acodec: 'none', format_note: 'storyboard', width: 48, height: 27 }];
   process.stderr.write('WARNING: ' + empty.warning + '\\n');
   process.stdout.write(JSON.stringify(info)); process.exit(0);
 }

@@ -42,7 +42,7 @@ anything. `images` accepts `--cookies <file>` and `--cookies-from-browser <spec>
 
 Inputs can be page URLs, a bare YouTube video or playlist ID, or yt-dlp search expressions (`ytsearch5:lofi`,
 `scsearch3:ambient`). Without a TTY (CI, pipes) the CLI never prompts, and progress is printed as plain lines.
-The saved file path goes to stdout; everything else goes to stderr, so `path=$(streamfetch-dl <url> -q 720p)` works.
+The saved file path goes to stdout (one line per file when you give several links or a playlist); everything else goes to stderr, so `path=$(streamfetch-dl <url> -q 720p)` works.
 
 ## Selection
 
@@ -132,7 +132,7 @@ For playlists, the exit code is 0 only when every video succeeded. Otherwise it 
 
 ## Ctrl+C
 
-The first Ctrl+C cancels: yt-dlp and ffmpeg (and their children) are stopped and temp files are deleted.
+The first Ctrl+C cancels: yt-dlp and ffmpeg (and their children) are stopped and temp files are deleted. With `--native`, yt-dlp keeps its own `.part` file so the next run can resume it.
 A second Ctrl+C exits immediately.
 
 ## Environment variables

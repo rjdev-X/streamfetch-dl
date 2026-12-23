@@ -78,22 +78,28 @@ const SEARCH_PREFIX = /^[a-z][a-z0-9]*search(?:date|all)?\d*:/i;
 const BARE_PLAYLIST_ID = /^(?:PL|OL|UU|FL|RD|LL|WL|UL)[A-Za-z0-9_-]{10,}$/;
 const DOMAIN_LIKE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i;
 
+const STREAM_PROTOCOLS = /^(?:https?|rtmps?|rtmpe|rtmpt|rtsp|mmsh?):$/i;
+
 /**
  * Turn user input into something yt-dlp understands: a URL, a search expression (`ytsearch5:lofi`),
  * a bare YouTube video ID or a bare YouTube playlist ID. Any other site is passed through untouched.
  */
 export function normalizeInput(input: string): string {
+  if (typeof input !== 'string') throw new InvalidUrlError(String(input));
   const raw = input.trim();
   if (!raw) throw new InvalidUrlError(input);
   if (VIDEO_ID.test(raw)) return watchUrl(raw);
   if (BARE_PLAYLIST_ID.test(raw)) return `https://www.youtube.com/playlist?list=${raw}`;
   if (SEARCH_PREFIX.test(raw)) return raw;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    let protocol: string;
     try {
-      new URL(raw);
+      protocol = new URL(raw).protocol;
     } catch {
       throw new InvalidUrlError(input);
     }
+    // Only network links: `file://` would let a caller who passes user input read local files.
+    if (!STREAM_PROTOCOLS.test(protocol)) throw new InvalidUrlError(input);
     return raw;
   }
   if (DOMAIN_LIKE.test(raw)) return `https://${raw}`;

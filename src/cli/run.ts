@@ -1,7 +1,7 @@
 import path from 'node:path';
 import pc from 'picocolors';
 import { runQueue } from '../download/queue.js';
-import { InvalidArgumentError, NoSuitableFormatError, UnsupportedUrlError } from '../errors.js';
+import { InvalidArgumentError, isAbortLike, NoSuitableFormatError, UnsupportedUrlError } from '../errors.js';
 import { StreamFetch } from '../StreamFetch.js';
 import type { DownloadOptions, DownloadResult, PlaylistInfo, VideoInfo } from '../types.js';
 import { formatBytes } from '../utils/bytes.js';
@@ -38,6 +38,8 @@ interface Targets {
    * (`pictures: true`, e.g. a Pinterest pin or an Instagram photo post). The error that led here is kept.
    */
   galleries: { url: string; error: unknown; pictures?: boolean }[];
+  /** Links that could not be read when several were given; the others still download. */
+  failed: { url: string; error: unknown }[];
 }
 
 async function resolveTargets(
@@ -46,7 +48,7 @@ async function resolveTargets(
   settings: CliSettings,
   signal: AbortSignal,
 ): Promise<Targets> {
-  const targets: Targets = { videos: [], playlists: [], galleries: [] };
+  const targets: Targets = { videos: [], playlists: [], galleries: [], failed: [] };
   const seen = new Set<string>();
   const add = (video: VideoTarget) => {
     if (seen.has(video.url)) return;
@@ -65,6 +67,11 @@ async function resolveTargets(
       const unknownToYtDlp = error instanceof UnsupportedUrlError || error instanceof NoSuitableFormatError;
       if (unknownToYtDlp && settings.gallery && /^https?:\/\//i.test(url)) {
         targets.galleries.push({ url, error });
+        continue;
+      }
+      // One bad link must not stop the others; with a single link the error is the answer.
+      if (urls.length > 1 && !signal.aborted && !isAbortLike(error)) {
+        targets.failed.push({ url, error });
         continue;
       }
       throw error;
@@ -87,6 +94,15 @@ async function resolveTargets(
     }
   }
   return targets;
+}
+
+/** Print the links that could not be read (several links were given) and return the exit code for them. */
+function reportUnreadable(failed: Targets['failed'], verbose: boolean): number {
+  for (const { url, error } of failed) {
+    process.stderr.write(`${pc.red('✖')} ${url}\n`);
+    printError(error, verbose);
+  }
+  return failed.length ? exitCodeFor(failed[0]?.error) : EXIT.OK;
 }
 
 async function withSpinner<T>(
@@ -156,16 +172,19 @@ export async function runDownloadCommand(urls: string[], raw: RawFlags): Promise
           : plural(found.videos.length, 'video'),
     );
 
+    const unreadable = reportUnreadable(targets.failed, settings.verbose);
     if (settings.json || settings.list) {
       const code =
         targets.videos.length || targets.playlists.length
           ? await inspect(engine, targets, urls, settings, signal)
           : EXIT.OK;
       const galleryCode = await downloadGalleries(engine, targets.galleries, raw, settings, signal, true);
-      return code || galleryCode;
+      return code || galleryCode || unreadable;
     }
-    if (targets.videos.length === 0 && targets.galleries.length === 0)
+    if (targets.videos.length === 0 && targets.galleries.length === 0) {
+      if (targets.failed.length > 0) return unreadable;
       throw new InvalidArgumentError('Nothing to download: the playlist is empty.');
+    }
     let code: number = EXIT.OK;
     if (targets.videos.length === 1 && targets.playlists.length === 0) {
       code = await downloadSingle(engine, targets.videos[0] as VideoTarget, settings, interactive, signal);
@@ -173,7 +192,7 @@ export async function runDownloadCommand(urls: string[], raw: RawFlags): Promise
       code = await downloadBatch(engine, targets, settings, interactive, signal);
     }
     const galleryCode = await downloadGalleries(engine, targets.galleries, raw, settings, signal, false);
-    return code || galleryCode;
+    return code || galleryCode || unreadable;
   } catch (error) {
     printError(error, settings.verbose);
     return exitCodeFor(error);
@@ -350,6 +369,7 @@ async function downloadBatch(
             const { paths, failed } = await runAction(yt, info, settings, signal, view);
             view.finish(info.id);
             if (failed.length) throw failed[0];
+            for (const file of paths) process.stdout.write(`${file}\n`);
             view.log(`${pc.green('✔')} ${plural(paths.length, 'file')} · ${info.title}`);
             return undefined as unknown as DownloadResult;
           }
@@ -359,6 +379,7 @@ async function downloadBatch(
             onProgress: (e) => view.update(e, info.title),
           });
           view.finish(info.id);
+          process.stdout.write(`${result.path}\n`);
           view.log(
             result.skipped
               ? `${pc.dim('–')} ${pc.dim(`skipped (exists): ${path.basename(result.path)}`)}`

@@ -103,8 +103,13 @@ async function saveGallery(yt: StreamFetch, url: string, options: DownloadImages
     onFile: (file) => process.stderr.write(`${pc.green('✔')} ${pc.dim(path.basename(file))}\n`),
   });
   for (const file of result.files) process.stdout.write(`${file}\n`);
-  const skipped = result.skipped.length ? `, ${result.skipped.length} already there` : '';
-  (result.count ? success : warn)(`Saved ${plural(result.count, 'picture')}${skipped} in ${result.dir}`);
+  const saved = result.files.length;
+  const there = result.skipped.length;
+  const summary =
+    saved === 0 && there > 0
+      ? `Nothing new: ${plural(there, 'picture')} already in ${result.dir}`
+      : `Saved ${plural(saved, 'picture')}${there ? `, ${there} already there` : ''} in ${result.dir}`;
+  (saved || there ? success : warn)(summary);
   if (result.source === 'thumbnail') {
     warn('gallery-dl cannot be used for this link here, so only the one picture yt-dlp found was saved.');
   }
@@ -295,7 +300,9 @@ export function runGif(input: string | undefined, flags: ToolFlags): Promise<num
   );
 }
 
-export function runFrame(input: string | undefined, flags: ToolFlags): Promise<number> {
+export function runFrame(input: string | undefined, allFlags: ToolFlags): Promise<number> {
+  // `--quality` is a picture quality (1-100) here, not the video quality the shared flag parser expects.
+  const { quality: pictureQuality, ...flags } = allFlags;
   return withClient(
     flags,
     async (yt, _settings, signal) => {
@@ -309,7 +316,7 @@ export function runFrame(input: string | undefined, flags: ToolFlags): Promise<n
       try {
         const output = outputFor(flags, video.file, video.fromLink, format === 'jpeg' ? 'jpg' : format);
         const width = number(flags.width, 'width', 16, 8192);
-        const quality = number(flags.quality, 'quality', 1, 100);
+        const quality = number(pictureQuality, 'quality', 1, 100);
         const result = await yt.extractFrame(video.file, {
           at: at - video.offset,
           format: format as 'jpg',
@@ -330,7 +337,8 @@ export function runFrame(input: string | undefined, flags: ToolFlags): Promise<n
   );
 }
 
-export function runConvert(input: string | undefined, flags: ToolFlags): Promise<number> {
+export function runConvert(input: string | undefined, allFlags: ToolFlags): Promise<number> {
+  const { quality: pictureQuality, ...flags } = allFlags;
   return withClient(
     flags,
     async (yt, _settings, signal) => {
@@ -351,12 +359,22 @@ export function runConvert(input: string | undefined, flags: ToolFlags): Promise
       )
         throw new InvalidArgumentError(`File not found: ${source}`);
       const width = number(flags.width, 'width', 16, 8192);
-      const quality = number(flags.quality, 'quality', 1, 100);
+      const quality = number(pictureQuality, 'quality', 1, 100);
+      const target = String(flags.to).toLowerCase().replace(/^\./, '');
+      const output =
+        typeof flags.output === 'string' && flags.output
+          ? path.extname(flags.output)
+            ? flags.output
+            : path.join(
+                flags.output,
+                `${path.basename(file, path.extname(file))}.${target === 'jpeg' ? 'jpg' : target}`,
+              )
+          : undefined;
       const result = await yt.convertImage(file, {
         format: String(flags.to) as 'jpg',
         ...(width !== undefined ? { width } : {}),
         ...(quality !== undefined ? { quality } : {}),
-        ...(typeof flags.output === 'string' && flags.output ? { output: flags.output } : {}),
+        ...(output ? { output } : {}),
         ...(flags.overwrite ? { overwrite: true } : {}),
         signal,
       });
@@ -398,6 +416,15 @@ export function runLinks(url: string | undefined, flags: ToolFlags): Promise<num
         section('Sound only', result.audio),
         section('Pictures', result.images),
         section('Playlists (HLS/DASH)', result.manifests),
+        !flags.manifests &&
+        !result.combined.length &&
+        !result.video.length &&
+        !result.audio.length &&
+        !result.images.length
+          ? pc.yellow(
+              'No direct file links: this page streams through playlists. Add --manifests to list them.',
+            )
+          : '',
         pc.dim(result.note),
       ].filter(Boolean);
       process.stdout.write(`${blocks.join('\n\n')}\n`);

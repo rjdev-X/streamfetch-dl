@@ -5,6 +5,56 @@ automatic workflow list the engine versions they were tested with.
 
 ## Unreleased
 
+## 1.0.3 - 2026-12-23
+
+### Fixed
+
+- **yt-dlp's own reasons now reach you as typed errors.** With `--ignore-no-formats-error` yt-dlp turns "Sign in to confirm
+  you're not a bot", private, age-restricted, members-only, region-blocked, DRM-protected and unavailable videos into
+  warnings plus an empty format list, so the specific errors never fired. `selectFor` now reads those warnings and throws
+  `BotCheckError`, `PrivateVideoError`, `AgeRestrictedError`, `MembersOnlyError`, `RegionBlockedError`, `DrmProtectedError`,
+  `PoTokenError`, `AuthRequiredError` or `VideoUnavailableError` (the raw warnings are in `details.warnings`).
+- **One bad link no longer sinks a batch.** `downloadMany()` and the CLI with several links resolve each link on its own: an
+  unreadable link becomes a failed item (`{ ok: false, error }`) and the rest still download. The CLI reports each failed
+  link and exits with the first one's code.
+- **Command line:** numeric-looking text options (`--password 0123`, `--filename 2024`, `--video-password 1e3`) keep their
+  exact text instead of being turned into numbers; values that start with a dash work (`--ytdlp-arg --no-mtime`,
+  `--loop -1`); `links` and `tree` no longer list `-o` / `--overwrite`, which they never used; `--quality` of `frame` and
+  `convert` (1-100) is no longer also read as a video quality, which broke `--quality 90`.
+- **`streamfetch-dl convert` and `frame`:** `-o some-folder/` writes into that folder, `-o` without an extension is a folder,
+  `--overwrite` can rewrite the input in place, a failed run leaves no half-written file, and a gif or frame that starts
+  after the end of the clip says so plainly instead of printing an ffmpeg exit code.
+- **The HTTP server's address check** also refuses disguised loopback and private addresses (`::ffff:127.0.0.1`, `[::]`,
+  `0177.0.0.1`, NAT64, 6to4, `localhost.`, `*.localhost`, `*.internal`, single-word intranet names, carrier-grade NAT,
+  multicast). New option `allowPrivateHosts: true` for home servers and tests. It does not resolve DNS, so a public name that
+  points at a private address is still allowed: put the server behind a firewall that blocks private ranges if that matters.
+- **Server responses:** `405` carries an `Allow` header, `stream` rejects a `type` other than `audio` / `video` with `400`,
+  streams are served with the right `Content-Type` (`audio/mpeg`, `audio/ogg`, `audio/flac`, ...), network and extractor
+  failures answer `502`.
+- **`proxy` now covers everything:** downloading and updating yt-dlp and gallery-dl themselves goes through the proxy you set,
+  not only the media requests.
+- **Arguments are checked up front** with a plain message: `type`, `container`, `audioFormat`, `audioBitrate`, `engine`,
+  `subtitles.mode`, an empty `filename`, a non-string link, `file://` and `ftp://` links, and an output folder that cannot be
+  written (checked before any network work, not after the download).
+- **Stream cancellation** (`AbortSignal`) now ends with `ABORTED` instead of a generic download error.
+- **Usage mistakes in extra arguments** (`ytdlpArgs` / `--ytdlp-arg` with a flag yt-dlp does not know) are reported as an
+  invalid argument, not as "unsupported URL" or a rate limit.
+- **`filename` templates** no longer end up as `video.mp4.mp4` when the template already ends with the extension.
+- The CLI prints the saved path of every file in a batch to stdout; `images` says "Nothing new: N pictures already in ..." when
+  everything was downloaded before, and `links` hints at `--manifests` when a link only holds playlists.
+- A native download that is cancelled keeps its `.part` file (so it can resume); this is now documented.
+
+## 1.0.2 - 2026-12-21
+
+### Fixed
+
+- **A YouTube video with no formats is no longer reported as "only pictures".** When every YouTube player client fails (the
+  "Sign in to confirm you're not a bot" wall, a login wall) yt-dlp answers with a title and a thumbnail but no formats and
+  no duration, and streamfetch-dl took that for a Pinterest-style picture post: bots printed "This link has no video or
+  audio, only pictures" with a hint about `downloadAny()`, hiding the real reason. YouTube videos are never picture posts
+  now, `downloadAny()` no longer tries gallery-dl on them, and the error carries yt-dlp's own reason. A bot check gets its
+  own explanation (YouTube distrusts the server's IP address; a login or a proxy helps).
+
 ## 1.0.1 - 2026-12-21
 
 ### Added

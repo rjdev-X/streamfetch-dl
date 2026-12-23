@@ -5,6 +5,7 @@ import {
   DrmProtectedError,
   ExtractorError,
   FfmpegNotFoundError,
+  InvalidArgumentError,
   LiveStreamError,
   MembersOnlyError,
   NetworkError,
@@ -108,6 +109,14 @@ export function classifyFailure(stderr: string, kind: FailureKind, input?: strin
     details: { stderr: text.slice(-4000), stale: kind === 'download' && isStaleStreamFailure(text) },
   };
 
+  // The downloader rejected a command-line value (a typo of ours or the caller's), which no retry or update fixes.
+  const usage = /^\s*(?:yt-dlp|gallery-dl): error: (.+)$/im.exec(text);
+  if (usage) {
+    return new InvalidArgumentError(`The downloader rejected an option: ${usage[1]?.trim()}`, {
+      hint: "Check the option value and its spelling; the text above is the downloader's own complaint.",
+      ...opts,
+    });
+  }
   if (/Unsupported URL/i.test(text)) return new UnsupportedUrlError(input ?? message, opts);
   if (/confirm you.?re not a bot/i.test(text)) return new BotCheckError(message, opts);
   if (/confirm your age|age[- ]restrict|age verification|inappropriate for some users/i.test(text))

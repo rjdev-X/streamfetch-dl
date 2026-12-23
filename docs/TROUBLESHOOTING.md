@@ -29,6 +29,10 @@ the `VideoInfo`). The usual causes:
 - **No JavaScript runtime / unsolved challenge.** YouTube's player challenge needs Node 22+ or Deno; streamfetch-dl hands yt-dlp
   the Node it runs on. If the warning says `No supported JavaScript runtime` or `challenge`, run `streamfetch-dl doctor` on
   that machine, update the engine (`streamfetch-dl engine --update`) and keep the host on Node 22+.
+- **A bot check on the server's IP address.** `Sign in to confirm you're not a bot` on a hosting provider's IP (panel hosts,
+  VPS, cloud). yt-dlp only prints it as a warning here, so you used to see "This link has no video or audio, only
+  pictures" (the same problem, wrongly labelled) and now see the real reason. A login that YouTube trusts helps, and so does
+  a proxy (`proxy` option / `--proxy`) with a cleaner IP; see "The site asked to confirm you are not a bot" below.
 - **A live stream or premiere that has not started** has no formats yet.
 
 In your own code print `error.message`, `error.hint` and `error.details?.stderr`: a generic "Could not download this link"

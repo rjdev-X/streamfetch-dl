@@ -399,6 +399,9 @@ function isPicturePage(
   isUpcoming: boolean,
 ): boolean {
   if (formatCount > 0 || thumbnailCount === 0 || durationSec > 0 || isLive || isUpcoming) return false;
+  // A YouTube video is never a picture post. With no formats and no duration every player client failed (bot check,
+  // login wall, ...), which yt-dlp only prints as a warning when asked to ignore missing formats.
+  if ((str(raw.extractor_key) ?? str(raw.extractor) ?? '').toLowerCase() === 'youtube') return false;
   const availability = str(raw.availability);
   if (availability && RESTRICTED.has(availability)) return false;
   return !arr(raw.formats).some((f) => {

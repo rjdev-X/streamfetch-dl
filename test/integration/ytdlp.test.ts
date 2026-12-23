@@ -313,4 +313,18 @@ describeReal('StreamFetch with the real yt-dlp engine (local generic sources)', 
     });
     expect(results.map((r) => r.ok)).toEqual([true, true]);
   });
+
+  it('keeps going when one link of downloadMany cannot be read', async () => {
+    const results = await yt.downloadMany(
+      [`${server.url}/does-not-exist.mp4`, `${server.url}/muxed.mp4`, 'not a link at all'],
+      { outputDir: outDir, concurrency: 2 },
+    );
+    expect(results.map((r) => r.ok)).toEqual([false, true, false]);
+    expect(results.map((r) => r.input)).toEqual([
+      `${server.url}/does-not-exist.mp4`,
+      `${server.url}/muxed.mp4`,
+      'not a link at all',
+    ]);
+    expect(results[0]?.ok === false && results[0].error).toBeInstanceOf(Error);
+  });
 });

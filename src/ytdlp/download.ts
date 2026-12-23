@@ -1,7 +1,7 @@
 import { readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
-import { NetworkError, YtDlpError, throwIfAborted } from '../errors.js';
+import { NetworkError, YtDlpError, throwIfAborted, toAbortError } from '../errors.js';
 import type { Logger } from '../types.js';
 import { buildBaseArgs, type EngineConfig } from './args.js';
 import { classifyFailure } from './failures.js';
@@ -196,6 +196,7 @@ export function streamFormat(run: StreamRun): Readable {
   );
   child.on('close', (code) => {
     if (code === 0) out.end();
+    else if (run.signal?.aborted) out.destroy(toAbortError(run.signal));
     else out.destroy(classifyFailure(stderr, 'download'));
   });
   const stop = () => killTree(child);

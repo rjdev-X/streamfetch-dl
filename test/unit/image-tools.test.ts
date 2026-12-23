@@ -63,6 +63,37 @@ describeIf('image tools (real ffmpeg)', () => {
     await expect(videoToGif(ffmpeg!, video, { output: video })).rejects.toBeInstanceOf(InvalidArgumentError);
   });
 
+  it('writes into a folder, creating it, and replaces the original only when asked', async () => {
+    const folder = path.join(dir, 'made', 'here');
+    const png = path.join(dir, 'pic.png');
+    await extractFrame(ffmpeg!, video, { at: 1, format: 'png', output: png, overwrite: true });
+    const inFolder = await convertImage(ffmpeg!, png, { format: 'jpg', output: `${folder}/` });
+    expect(inFolder.path).toBe(path.join(folder, 'pic.jpg'));
+    const again = await convertImage(ffmpeg!, png, { format: 'jpg', output: folder, overwrite: true });
+    expect(again.path).toBe(path.join(folder, 'pic.jpg'));
+    // The picture itself: refused without overwrite, replaced (smaller) with it.
+    await expect(convertImage(ffmpeg!, png, { format: 'png', output: png })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    const before = (await readFile(png)).length;
+    await convertImage(ffmpeg!, png, { format: 'png', output: png, overwrite: true, width: 100 });
+    expect((await readFile(png)).length).toBeLessThan(before);
+  });
+
+  it('leaves nothing behind when the time is beyond the end of the video', async () => {
+    const gif = path.join(dir, 'beyond.gif');
+    const jpg = path.join(dir, 'beyond.jpg');
+    await expect(videoToGif(ffmpeg!, video, { start: 99, duration: 1, output: gif })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    await expect(extractFrame(ffmpeg!, video, { at: 99, output: jpg })).rejects.toBeInstanceOf(
+      InvalidArgumentError,
+    );
+    const { readdir } = await import('node:fs/promises');
+    const left = (await readdir(dir)).filter((name) => name.startsWith('beyond') || name.includes('.part.'));
+    expect(left).toEqual([]);
+  });
+
   it('saves a frame as jpg, png and webp, resized', async () => {
     const jpg = await extractFrame(ffmpeg!, video, {
       at: '0:02',

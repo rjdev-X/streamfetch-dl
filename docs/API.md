@@ -110,34 +110,34 @@ Every extractor of the installed yt-dlp (about 1,750).
 
 ### `download(urlOrInfo, options?) → Promise<DownloadResult>`
 
-| Option                          | Default                       | Description                                                                                                   |
-| ------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `type`                          | `'video'`                     | `'video'` (merged with audio) or `'audio'`. Audio-only sources download as audio automatically.               |
-| `quality`                       | `'best'`                      | `'best'`, `'worst'`, `'4320p'`, `'8k'`, `'1080p'`, `'720p60'`, `'1080p120'`, `'144p'`. Falls back downward.   |
-| `strict`                        | `false`                       | Throw instead of falling back to a lower quality.                                                             |
-| `hdr`                           | `false`                       | Prefer HDR streams (HDR10, HLG, Dolby Vision).                                                                |
-| `container`                     | `'mp4'`                       | `'mp4'`, `'mkv'` or `'webm'`. Switches to mkv when the codecs can't be copied into the container.             |
-| `codecPreference`               | per container                 | For example `['av01', 'vp9', 'hevc', 'avc1']`.                                                                |
-| `allowTranscode`                | `false`                       | Re-encode (slow) instead of switching to mkv.                                                                 |
-| `audioFormat`                   | `'m4a'`                       | `'mp3'`, `'m4a'`, `'aac'`, `'opus'`, `'ogg'`, `'flac'`, `'wav'`, or `'original'` (untouched, no ffmpeg).      |
-| `audioBitrate`                  | `'192k'`                      | Used when transcoding.                                                                                        |
-| `audioLanguage`                 | original track                | For multi-language videos, e.g. `'en'`, `'de'`.                                                               |
-| `videoFormatId` `audioFormatId` | —                             | Exact formats from `info.formats` (v1's `videoItag`/`audioItag` still work).                                  |
-| `subtitles`                     | —                             | `{ languages: ['en','de'], auto?, mode?: 'file' \| 'embed' \| 'both' }`. Files are `<name>.<lang>.srt`.       |
-| `range`                         | —                             | `{ start?: '1:00' \| 60, end?: '2:30' }`. Trims with stream copy, so cuts land on keyframes.                  |
-| `outputDir`                     | `process.cwd()`               | Destination folder; created if needed.                                                                        |
-| `filename`                      | `'{title} [{id}]'`            | Tokens: `{title} {id} {author} {channel} {extractor} {height} {fps} {quality} {formatId} {date} {container}`. |
-| `overwrite` / `skipExisting`    | `false`                       | Replace an existing file / return `{ skipped: true }` instead of throwing `FileExistsError`.                  |
-| `embedMetadata`                 | `true`                        | Title, artist, date, description, URL, and chapters.                                                          |
-| `embedThumbnail`                | audio: `true`, video: `false` | Cover art (mp4, mkv, m4a, mp3, flac).                                                                         |
-| `native`                        | `false`                       | Let yt-dlp perform the whole download and post-processing.                                                    |
-| `formatSelector`                | —                             | Raw yt-dlp `-f` expression; implies `native`.                                                                 |
-| `live`                          | —                             | `true` or `{ fromStart: true }` to record a live stream (native mode). Live streams are refused otherwise.    |
-| `ytdlpArgs`                     | —                             | Extra yt-dlp arguments for this download. With `native`, this unlocks SponsorBlock, split chapters, and more. |
-| `engine`                        | instance setting              | Per-download `'ytdlp'` or `'direct'`.                                                                         |
-| `chunkSize` / `retries`         | 10 MiB / `5`                  | HTTP chunk size (`--http-chunk-size`) and retries.                                                            |
-| `signal`                        | —                             | `AbortSignal`. Aborting stops yt-dlp and ffmpeg (and their children); temp files are removed.                 |
-| `onProgress`                    | —                             | Per-download progress callback.                                                                               |
+| Option                          | Default                       | Description                                                                                                                      |
+| ------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                          | `'video'`                     | `'video'` (merged with audio) or `'audio'`. Audio-only sources download as audio automatically.                                  |
+| `quality`                       | `'best'`                      | `'best'`, `'worst'`, `'4320p'`, `'8k'`, `'1080p'`, `'720p60'`, `'1080p120'`, `'144p'`. Falls back downward.                      |
+| `strict`                        | `false`                       | Throw instead of falling back to a lower quality.                                                                                |
+| `hdr`                           | `false`                       | Prefer HDR streams (HDR10, HLG, Dolby Vision).                                                                                   |
+| `container`                     | `'mp4'`                       | `'mp4'`, `'mkv'` or `'webm'`. Switches to mkv when the codecs can't be copied into the container.                                |
+| `codecPreference`               | per container                 | For example `['av01', 'vp9', 'hevc', 'avc1']`.                                                                                   |
+| `allowTranscode`                | `false`                       | Re-encode (slow) instead of switching to mkv.                                                                                    |
+| `audioFormat`                   | `'m4a'`                       | `'mp3'`, `'m4a'`, `'aac'`, `'opus'`, `'ogg'`, `'flac'`, `'wav'`, or `'original'` (untouched, no ffmpeg).                         |
+| `audioBitrate`                  | `'192k'`                      | Used when transcoding.                                                                                                           |
+| `audioLanguage`                 | original track                | For multi-language videos, e.g. `'en'`, `'de'`.                                                                                  |
+| `videoFormatId` `audioFormatId` | —                             | Exact formats from `info.formats` (v1's `videoItag`/`audioItag` still work).                                                     |
+| `subtitles`                     | —                             | `{ languages: ['en','de'], auto?, mode?: 'file' \| 'embed' \| 'both' }`. Files are `<name>.<lang>.srt`.                          |
+| `range`                         | —                             | `{ start?: '1:00' \| 60, end?: '2:30' }`. Trims with stream copy, so cuts land on keyframes. Subtitles are not cut to the range. |
+| `outputDir`                     | `process.cwd()`               | Destination folder; created if needed.                                                                                           |
+| `filename`                      | `'{title} [{id}]'`            | Tokens: `{title} {id} {author} {channel} {extractor} {height} {fps} {quality} {formatId} {date} {container}`.                    |
+| `overwrite` / `skipExisting`    | `false`                       | Replace an existing file / return `{ skipped: true }` instead of throwing `FileExistsError`.                                     |
+| `embedMetadata`                 | `true`                        | Title, artist, date, description, URL, and chapters.                                                                             |
+| `embedThumbnail`                | audio: `true`, video: `false` | Cover art (mp4, mkv, m4a, mp3, flac).                                                                                            |
+| `native`                        | `false`                       | Let yt-dlp perform the whole download and post-processing.                                                                       |
+| `formatSelector`                | —                             | Raw yt-dlp `-f` expression; implies `native`.                                                                                    |
+| `live`                          | —                             | `true` or `{ fromStart: true }` to record a live stream (native mode). Live streams are refused otherwise.                       |
+| `ytdlpArgs`                     | —                             | Extra yt-dlp arguments for this download. With `native`, this unlocks SponsorBlock, split chapters, and more.                    |
+| `engine`                        | instance setting              | Per-download `'ytdlp'` or `'direct'`.                                                                                            |
+| `chunkSize` / `retries`         | 10 MiB / `5`                  | HTTP chunk size (`--http-chunk-size`) and retries.                                                                               |
+| `signal`                        | —                             | `AbortSignal`. Aborting stops yt-dlp and ffmpeg (and their children); temp files are removed.                                    |
+| `onProgress`                    | —                             | Per-download progress callback.                                                                                                  |
 
 `DownloadResult`: `{ path, sizeBytes, container, video?, audio?, subtitleFiles?, info, durationMs, warnings, skipped? }`.
 
@@ -204,7 +204,7 @@ link or cannot run here, but yt-dlp found a picture (Pinterest pins, Instagram p
 
 #### `downloadImages(url, { outputDir?, filename?, overwrite?, onFile?, ...images options }) → Promise<{ files, skipped, dir, count, source? }>`
 
-Saves the pictures (with the cookie server's login for the site when there is one, see "Cookies"). `files` are the ones written now, `skipped` the ones that were already there (add `overwrite: true` to replace them), `count` is `files.length`. `filename` is a
+Saves the pictures (with the cookie server's login for the site when there is one, see "Cookies"). `files` are the ones written now, `skipped` the ones that were already there (add `overwrite: true` to replace them), `count` is `files.length + skipped.length`, every picture the link holds. `filename` is a
 gallery-dl format such as `{id}_{num}.{extension}`. `onFile(path, index)` is called after each file. `source` is `'gallery-dl'`, or `'thumbnail'` when only the best original
 picture yt-dlp found could be saved (gallery-dl unavailable for that link).
 
@@ -294,17 +294,18 @@ app.use('/api/media', createHandler({ apiKey: 'change-me' })); // Express
 export default createHandler({ apiKey: 'change-me' }); // Next.js pages/api/media.ts
 ```
 
-| Option          | Default           | Meaning                                                                                               |
-| --------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `client`        | created           | An existing `StreamFetch` to reuse.                                                                   |
-| `options`       | `{}`              | `StreamFetchOptions` for the client the server creates.                                               |
-| `apiKey`        | none              | A key or a list of keys, sent as `?key=` or the `x-api-key` header. Strongly recommended when public. |
-| `allowedHosts`  | any               | Only these sites (and their subdomains).                                                              |
-| `maxConcurrent` | `2`               | Parallel heavy requests; extra ones get `429`.                                                        |
-| `cors`          | off               | `true` allows any website to call the API from a browser, a string allows one origin.                 |
-| `actions`       | all               | Restrict which actions are reachable, e.g. `['info', 'links']`.                                       |
-| `onError`       | stderr            | Called with unexpected errors (anything that is not a streamfetch-dl error).                          |
-| `port`, `host`  | `3000`, `0.0.0.0` | `createServer` only.                                                                                  |
+| Option              | Default           | Meaning                                                                                                                   |
+| ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `client`            | created           | An existing `StreamFetch` to reuse.                                                                                       |
+| `options`           | `{}`              | `StreamFetchOptions` for the client the server creates.                                                                   |
+| `apiKey`            | none              | A key or a list of keys, sent as `?key=` or the `x-api-key` header. Strongly recommended when public.                     |
+| `allowedHosts`      | any               | Only these sites (and their subdomains).                                                                                  |
+| `allowPrivateHosts` | `false`           | Allow links to private, loopback and link-local addresses (home server, lab network, tests). Keep off on a public server. |
+| `maxConcurrent`     | `2`               | Parallel heavy requests; extra ones get `429`.                                                                            |
+| `cors`              | off               | `true` allows any website to call the API from a browser, a string allows one origin.                                     |
+| `actions`           | all               | Restrict which actions are reachable, e.g. `['info', 'links']`.                                                           |
+| `onError`           | stderr            | Called with unexpected errors (anything that is not a streamfetch-dl error).                                              |
+| `port`, `host`      | `3000`, `0.0.0.0` | `createServer` only.                                                                                                      |
 
 Actions (`GET ?action=...`): `info` (`kind` is `video`, `picture` or `playlist`), `links` (`manifests=1`), `formats`, `raw`, `extract` (`depth`, `items`), `search`
 (`q`, `site`, `limit`), `images` (`limit`, `range`), `stream` (`type`, `quality`, `format`) and `sites` (`filter`).

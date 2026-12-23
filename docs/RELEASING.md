@@ -47,7 +47,10 @@ npm publish --access public
    - **Repository:** `streamfetch-dl`
    - **Workflow filename:** `release.yml` (exactly, lowercase, with the extension)
    - **Environment:** leave empty
-3. Save. From now on the workflow gets a short-lived credential from GitHub and publishes with provenance. No password or
+   - **Allowed actions:** tick **Allow npm publish**. This workflow publishes with `npm publish`, so without the tick npm
+     refuses it. Leave **Allow npm dist-tag** unticked. (npm marks "Allow npm publish" as "not recommended" because a
+     stage-only publisher needs your 2FA approval for every version; that is safer but cannot run nightly on its own.)
+3. Press **Set up connection**. From now on the workflow gets a short-lived credential from GitHub and publishes with provenance. No password or
    token is stored anywhere.
 
 > **Prefer a token?** Create an automation token on npmjs.com, add it as a repository secret named `NPM_TOKEN`
@@ -75,14 +78,14 @@ for the permissions it needs itself, but an organization policy can restrict the
 - **Settings → General → Social preview → Upload an image:** `docs/assets/social-preview.png` (1280×640). This is the picture
   shown when the link is shared on WhatsApp, X, Discord and so on. (GitHub accepts PNG, JPG and GIF here, not SVG.)
 
-## Shipping the next release (1.0.1)
+## Shipping the next release (1.0.3)
 
-The code is already at version `1.0.1` (`1.0.0` is what npm has). Publish it by hand, or let the workflow do it:
+The code is already at version `1.0.3`; bump it yourself only if npm already has that number. Publish it by hand, or let the workflow do it:
 
-- **By hand:** `npm run build && npm publish`, then `git tag v1.0.1 && git push --tags`.
-- **With the workflow:** run **Actions → Release → Run workflow** with **bump: none**. It tests everything, tags `v1.0.1`,
+- **By hand:** `npm run build && npm publish`, then `git tag v1.0.3 && git push --tags`.
+- **With the workflow:** run **Actions → Release → Run workflow** with **bump: none**. It tests everything, tags `v1.0.3`,
   publishes to npm and creates the GitHub release. Do not pick `patch` here: the version is already bumped, so `patch`
-  would publish `1.0.2` and leave `1.0.1` unused.
+  would publish `1.0.4` and leave `1.0.3` unused.
 
 ## Everyday use
 
@@ -115,14 +118,14 @@ Releases by tag also work: pushing a tag such as `v1.2.0` that matches `package.
 
 ## If something goes wrong
 
-| Problem                             | Fix                                                                                                       |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| npm says `E404` or "not authorized" | The package name does not exist yet (do step 2), or the Trusted Publisher fields do not match exactly.    |
-| `repository.url` / provenance error | `package.json` must say `git+https://github.com/rjdev-X/streamfetch-dl.git`.                              |
-| Push to `main` refused              | Branch protection: allow `github-actions[bot]` to bypass it (step 5).                                     |
-| "version already exists" on npm     | Already published. The workflow skips it; bump the version for a new release.                             |
-| An `auto-update` issue appeared     | A new yt-dlp/gallery-dl broke a test. Fix the code (or wait for an upstream fix); the next night retries. |
-| Pages deploy fails                  | Settings → Pages → Source must be "GitHub Actions" (step 4).                                              |
+| Problem                             | Fix                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm says `E404` or "not authorized" | The package name does not exist yet (do step 2), the Trusted Publisher fields do not match exactly, or **Allow npm publish** is not ticked. |
+| `repository.url` / provenance error | `package.json` must say `git+https://github.com/rjdev-X/streamfetch-dl.git`.                                                                |
+| Push to `main` refused              | Branch protection: allow `github-actions[bot]` to bypass it (step 5).                                                                       |
+| "version already exists" on npm     | Already published. The workflow skips it; bump the version for a new release.                                                               |
+| An `auto-update` issue appeared     | A new yt-dlp/gallery-dl broke a test. Fix the code (or wait for an upstream fix); the next night retries.                                   |
+| Pages deploy fails                  | Settings → Pages → Source must be "GitHub Actions" (step 4).                                                                                |
 
 ## Old package name
 

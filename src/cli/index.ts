@@ -1,3 +1,4 @@
+import { normalizeArgv, restoreStringOptions } from './argv.js';
 import { cac } from 'cac';
 import pc from 'picocolors';
 import pkg from '../../package.json' with { type: 'json' };
@@ -156,10 +157,14 @@ export async function main(argv: string[]): Promise<number> {
       exitCode = await runSites(filter, flags);
     });
 
-  const toolOptions = (command: ReturnType<typeof cli.command>) =>
-    command
-      .option('-o, --output <path>', 'Output file or folder')
-      .option('--overwrite', 'Replace an existing file')
+  /** The options every tool command shares; `writes: false` for commands that only print and save nothing. */
+  const toolOptions = (command: ReturnType<typeof cli.command>, { writes = true } = {}) =>
+    (writes
+      ? command
+          .option('-o, --output <path>', 'Output file or folder')
+          .option('--overwrite', 'Replace an existing file')
+      : command
+    )
       .option('--cookies <file>', 'Your own Netscape cookies.txt')
       .option('--anonymous', 'Do not use the built-in logins')
       .option('--proxy <url>', 'HTTP(S)/SOCKS proxy')
@@ -233,6 +238,7 @@ export async function main(argv: string[]): Promise<number> {
       .command('links <url>', 'Print direct links to every video, audio and picture stream')
       .option('--manifests', 'Also list HLS/DASH playlists')
       .option('--json', 'Print as JSON'),
+    { writes: false },
   ).action(async (url: string | undefined, flags: ToolFlags) => {
     exitCode = await runLinks(url, flags);
   });
@@ -243,6 +249,7 @@ export async function main(argv: string[]): Promise<number> {
       .option('--depth <n>', 'How many levels of groups to open, 0-3 (default 0)')
       .option('--items <spec>', 'Only these items, e.g. 1:20')
       .option('--json', 'Print as JSON'),
+    { writes: false },
   ).action(async (url: string | undefined, flags: ToolFlags) => {
     exitCode = await runTree(url, flags);
   });
@@ -290,7 +297,9 @@ export async function main(argv: string[]): Promise<number> {
 
   const updateNotice = checkForUpdate(pkg.name, pkg.version);
   try {
-    cli.parse(argv, { run: false });
+    const args = normalizeArgv(argv, cli);
+    cli.parse(args, { run: false });
+    restoreStringOptions(cli.options, args, cli);
     if (cli.options.help || cli.options.version) return EXIT.OK;
     await cli.runMatchedCommand();
   } catch (error) {

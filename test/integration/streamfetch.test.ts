@@ -322,7 +322,8 @@ describeIfFfmpeg('StreamFetch end to end (fake extractor, direct engine, local s
     await expect(yt.download(ID, { outputDir: outDir, signal: controller.signal })).rejects.toBeInstanceOf(
       AbortError,
     );
-    await expect(readdir(outDir)).rejects.toThrow();
+    // The folder is made up front now (so a bad one fails early), but nothing is left in it.
+    expect(await readdir(outDir).catch(() => [])).toEqual([]);
     expect(await readdir(tempDir)).toEqual([]);
   });
 

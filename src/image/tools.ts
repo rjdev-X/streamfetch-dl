@@ -1,6 +1,6 @@
-import { stat } from 'node:fs/promises';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { FileExistsError, InvalidArgumentError } from '../errors.js';
+import { FileExistsError, InvalidArgumentError, isStreamFetchError } from '../errors.js';
 import { runFfmpeg } from '../ffmpeg/run.js';
 import { pathExists } from '../utils/fs.js';
 import { parseTime, toFfmpegTime } from '../utils/time.js';
@@ -75,14 +75,70 @@ const scaleFilter = (width: number | undefined, flags = ''): string | undefined 
 const jpegQuality = (quality: number): string =>
   String(Math.max(2, Math.min(31, Math.round(31 - quality * 0.29))));
 
-async function prepareOutput(input: string, options: CommonOptions, ext: string): Promise<string> {
-  const output = options.output
-    ? path.resolve(options.output)
-    : path.join(path.dirname(input), `${path.basename(input, path.extname(input))}.${ext}`);
-  if (path.resolve(input) === output)
-    throw new InvalidArgumentError('The output file must differ from the input file.');
+/**
+ * Where the picture goes, plus a hidden file next to it that ffmpeg writes first. Writing aside and renaming means a
+ * failed run leaves nothing behind, and `output` may be the input itself (with `overwrite`).
+ */
+async function prepareOutput(
+  input: string,
+  options: CommonOptions,
+  ext: string,
+): Promise<{ output: string; temp: string }> {
+  const name = `${path.basename(input, path.extname(input))}.${ext}`;
+  let output = options.output ? path.resolve(options.output) : path.join(path.dirname(input), name);
+  if (options.output) {
+    const isFolder =
+      /[\\/]$/.test(options.output) ||
+      (await stat(output).then(
+        (s) => s.isDirectory(),
+        () => false,
+      ));
+    if (isFolder) output = path.join(output, name);
+  }
+  if (path.resolve(input) === output && !options.overwrite) {
+    throw new InvalidArgumentError('The output file must differ from the input file.', {
+      hint: 'Give another name with output, or pass overwrite: true (--overwrite) to replace the original.',
+    });
+  }
   if (!options.overwrite && (await pathExists(output))) throw new FileExistsError(output);
-  return output;
+  await mkdir(path.dirname(output), { recursive: true });
+  const temp = path.join(
+    path.dirname(output),
+    `.${path.basename(output, `.${ext}`)}.${process.pid}-${Date.now().toString(36)}.part.${ext}`,
+  );
+  return { output, temp };
+}
+
+/** Run ffmpeg into the hidden file, then move it into place; nothing is left behind when it fails or is empty. */
+async function produce(
+  input: string,
+  options: CommonOptions,
+  ext: string,
+  run: (file: string) => Promise<unknown>,
+  emptyHint: string,
+): Promise<ImageToolResult> {
+  const { output, temp } = await prepareOutput(input, options, ext);
+  try {
+    const sizeOf = () =>
+      stat(temp).then(
+        (s) => s.size,
+        () => 0,
+      );
+    try {
+      await run(temp);
+    } catch (error) {
+      // ffmpeg gives up with a bare exit code when there is nothing to encode; say why instead.
+      if (isStreamFetchError(error, 'FFMPEG_FAILED') && (await sizeOf()) === 0) {
+        throw new InvalidArgumentError(`Nothing was saved: ${emptyHint}`, { cause: error });
+      }
+      throw error;
+    }
+    if ((await sizeOf()) === 0) throw new InvalidArgumentError(`Nothing was saved: ${emptyHint}`);
+    await rename(temp, output);
+  } finally {
+    await rm(temp, { force: true });
+  }
+  return result(output);
 }
 
 async function result(file: string): Promise<ImageToolResult> {
@@ -99,33 +155,38 @@ export async function videoToGif(
   const width = positive('width', options.width ?? 480, 4096)!;
   const duration = positive('duration', options.duration ?? 5, 600)!;
   const start = options.start === undefined ? 0 : parseTime(options.start);
-  const output = await prepareOutput(input, options, 'gif');
   const filter =
     `fps=${fps},${scaleFilter(width, ':flags=lanczos')},split[a][b];` +
     `[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5`;
-  await runFfmpeg(
-    ffmpeg,
-    [
-      ...(start > 0 ? ['-ss', toFfmpegTime(start)] : []),
-      '-t',
-      String(duration),
-      '-i',
-      input,
-      '-an',
-      '-vf',
-      filter,
-      '-loop',
-      String(options.loop ?? 0),
-      '-y',
-      output,
-    ],
-    {
-      durationSec: duration,
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.onProgress ? { onProgress: (percent: number) => options.onProgress?.(percent) } : {}),
-    },
+  return produce(
+    input,
+    options,
+    'gif',
+    (output) =>
+      runFfmpeg(
+        ffmpeg,
+        [
+          ...(start > 0 ? ['-ss', toFfmpegTime(start)] : []),
+          '-t',
+          String(duration),
+          '-i',
+          input,
+          '-an',
+          '-vf',
+          filter,
+          '-loop',
+          String(options.loop ?? 0),
+          '-y',
+          output,
+        ],
+        {
+          durationSec: duration,
+          ...(options.signal ? { signal: options.signal } : {}),
+          ...(options.onProgress ? { onProgress: (percent: number) => options.onProgress?.(percent) } : {}),
+        },
+      ),
+    'the video ends before the start time you asked for.',
   );
-  return result(output);
 }
 
 /** Save one still picture from a video. */
@@ -138,25 +199,30 @@ export async function extractFrame(
   const at = options.at === undefined ? 0 : parseTime(options.at);
   const width = positive('width', options.width, 8192);
   const quality = positive('quality', options.quality ?? 90, 100)!;
-  const output = await prepareOutput(input, options, format);
   const filter = scaleFilter(width, ':flags=lanczos');
-  await runFfmpeg(
-    ffmpeg,
-    [
-      ...(at > 0 ? ['-ss', toFfmpegTime(at)] : []),
-      '-i',
-      input,
-      '-frames:v',
-      '1',
-      ...(filter ? ['-vf', filter] : []),
-      ...(format === 'jpg' ? ['-q:v', jpegQuality(quality)] : []),
-      ...(format === 'webp' ? ['-quality', String(quality)] : []),
-      '-y',
-      output,
-    ],
-    { signal: options.signal },
+  return produce(
+    input,
+    options,
+    format,
+    (output) =>
+      runFfmpeg(
+        ffmpeg,
+        [
+          ...(at > 0 ? ['-ss', toFfmpegTime(at)] : []),
+          '-i',
+          input,
+          '-frames:v',
+          '1',
+          ...(filter ? ['-vf', filter] : []),
+          ...(format === 'jpg' ? ['-q:v', jpegQuality(quality)] : []),
+          ...(format === 'webp' ? ['-quality', String(quality)] : []),
+          '-y',
+          output,
+        ],
+        { signal: options.signal },
+      ),
+    'the video ends before the time you asked for.',
   );
-  return result(output);
 }
 
 /** Convert or resize a picture (jpg, png, webp, gif, bmp). */
@@ -168,23 +234,28 @@ export async function convertImage(
   const format = normalizeFormat(options.format);
   const width = positive('width', options.width, 16384);
   const quality = positive('quality', options.quality ?? 90, 100)!;
-  const output = await prepareOutput(input, options, format);
   const filter = scaleFilter(width, ':flags=lanczos');
-  await runFfmpeg(
-    ffmpeg,
-    [
-      '-i',
-      input,
-      ...(filter ? ['-vf', filter] : []),
-      ...(format === 'jpg' ? ['-q:v', jpegQuality(quality), '-pix_fmt', 'yuvj420p'] : []),
-      ...(format === 'webp' ? ['-quality', String(quality)] : []),
-      ...(format === 'gif' ? ['-loop', '0'] : []),
-      '-frames:v',
-      format === 'gif' ? '1000' : '1',
-      '-y',
-      output,
-    ],
-    { signal: options.signal },
+  return produce(
+    input,
+    options,
+    format,
+    (output) =>
+      runFfmpeg(
+        ffmpeg,
+        [
+          '-i',
+          input,
+          ...(filter ? ['-vf', filter] : []),
+          ...(format === 'jpg' ? ['-q:v', jpegQuality(quality), '-pix_fmt', 'yuvj420p'] : []),
+          ...(format === 'webp' ? ['-quality', String(quality)] : []),
+          ...(format === 'gif' ? ['-loop', '0'] : []),
+          '-frames:v',
+          format === 'gif' ? '1000' : '1',
+          '-y',
+          output,
+        ],
+        { signal: options.signal },
+      ),
+    'ffmpeg wrote an empty picture.',
   );
-  return result(output);
 }

@@ -1,6 +1,14 @@
 import { rm } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NoSuitableFormatError } from '../../src/errors.js';
+import {
+  AgeRestrictedError,
+  BotCheckError,
+  MembersOnlyError,
+  NoSuitableFormatError,
+  PrivateVideoError,
+  RegionBlockedError,
+  VideoUnavailableError,
+} from '../../src/errors.js';
 import { StreamFetch } from '../../src/StreamFetch.js';
 import { clearCookieServerCache } from '../../src/utils/cookie-server.js';
 import { blamesSolver, explainNoFormats, warningLines } from '../../src/ytdlp/failures.js';
@@ -185,6 +193,57 @@ describe.skipIf(isWindows)('videos that come back without formats', () => {
     const download = await yt.download(info, { type: 'audio' }).catch((e) => e);
     expect(download).toBeInstanceOf(NoSuitableFormatError);
     expect(download.message).toMatch(/JavaScript runtime/);
+  });
+
+  it('does not mistake a YouTube video without formats or duration for a picture post', async () => {
+    // Every player client failed (bot check, ignored by `--ignore-no-formats-error`): no formats, no duration.
+    const youtube = { ...SAMPLE_INFO, extractor_key: 'Youtube', webpage_url: YOUTUBE };
+    const { yt } = await create(
+      two,
+      {
+        whenCookieIncludes: 'yt-empty',
+        anonymous: true,
+        warning: "[youtube] abc123: Sign in to confirm you're not a bot",
+        bare: true,
+      },
+      {},
+      youtube,
+    );
+    const info = await yt.getInfo(YOUTUBE);
+    expect(info.pictureOnly).toBeFalsy();
+    expect(info.warnings?.[0]).toMatch(/not a bot/);
+
+    for (const error of [
+      await yt.download(info, { type: 'audio' }).catch((e) => e),
+      await yt.stream(info, { type: 'audio' }).catch((e) => e),
+    ]) {
+      expect(error).toBeInstanceOf(BotCheckError);
+      expect(error.code).toBe('BOT_CHECK');
+      expect(error.message).not.toMatch(/only pictures/);
+      expect(error.message).toMatch(/not a bot/);
+      expect(error.hint).not.toMatch(/downloadAny|downloadImages/);
+      expect(error.hint).toMatch(/IP/);
+      expect(error.details?.warnings).toEqual(info.warnings);
+    }
+  });
+
+  it.each([
+    ["This video is private. Sign in if you've been granted access", PrivateVideoError],
+    ['Sign in to confirm your age. This video may be inappropriate for some users', AgeRestrictedError],
+    ['Join this channel to get access to members-only content like this video', MembersOnlyError],
+    ['The uploader has not made this video available in your country', RegionBlockedError],
+    ['Video unavailable. This video is no longer available', VideoUnavailableError],
+  ])('names the real reason for %s', async (warning, expected) => {
+    const youtube = { ...SAMPLE_INFO, extractor_key: 'Youtube', webpage_url: YOUTUBE };
+    const { yt } = await create(
+      [],
+      { anonymous: true, warning: `[youtube] abc123: ${warning}`, bare: true },
+      { cookies: false },
+      youtube,
+    );
+    const error = await yt.download(YOUTUBE, { type: 'audio' }).catch((e) => e);
+    expect(error).toBeInstanceOf(expected);
+    expect(error.details?.warnings?.[0]).toContain(warning);
   });
 
   it('keeps the plain message when yt-dlp said nothing useful', async () => {

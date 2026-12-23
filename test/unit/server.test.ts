@@ -74,10 +74,34 @@ describe.skipIf(isWindows)('server handler', () => {
     expect((await get('action=nope')).status).toBe(400);
     expect((await get(`action=stream&url=${LINK}&quality=1080p;rm`)).body.code).toBe('INVALID_ARGUMENT');
     expect((await get(`action=stream&url=${LINK}&type=audio&format=exe`)).body.code).toBe('INVALID_ARGUMENT');
+    expect((await get(`action=stream&url=${LINK}&type=bogus`)).body.code).toBe('INVALID_ARGUMENT');
     expect((await get(`action=extract&url=${LINK}&depth=9`)).status).toBe(400);
     expect((await get(`action=extract&url=${LINK}&items=1;2`)).status).toBe(400);
     expect((await get('action=search&q=')).status).toBe(400);
     expect((await get(`action=images&url=${LINK}&range=a`)).status).toBe(400);
+  });
+
+  it('tells which methods are allowed', async () => {
+    const { base } = await start();
+    const res = await fetch(`${base}/?action=info`, { method: 'POST' });
+    expect(res.status).toBe(405);
+    expect(res.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+  });
+
+  it('blocks disguised private addresses too', async () => {
+    const { get } = await start();
+    for (const target of [
+      'http://[::ffff:127.0.0.1]/x',
+      'http://[::ffff:7f00:1]/x',
+      'http://[::ffff:169.254.169.254]/x',
+      'http://[64:ff9b::7f00:1]/x',
+      'http://localhost./x',
+      'http://[::]/x',
+    ]) {
+      const { status, body } = await get(`action=info&url=${encodeURIComponent(target)}`);
+      expect([target, status]).toEqual([target, 400]);
+      expect(body.success).toBe(false);
+    }
   });
 
   it('blocks links to private and local addresses', async () => {
@@ -93,6 +117,16 @@ describe.skipIf(isWindows)('server handler', () => {
       const res = await get(`action=info&url=${encodeURIComponent(target)}`);
       expect(res.status, target).toBe(400);
     }
+  });
+
+  it('lets private addresses through only when allowPrivateHosts is on', async () => {
+    const { get } = await start({ allowPrivateHosts: true });
+    for (const target of ['http://127.0.0.1/x', 'http://192.168.1.5/x']) {
+      const res = await get(`action=info&url=${encodeURIComponent(target)}`);
+      expect(res.status, target).toBe(200);
+    }
+    const bad = await get(`action=info&url=${encodeURIComponent('ftp://127.0.0.1/x')}`);
+    expect(bad.status).toBe(400);
   });
 
   it('only serves allowed hosts when configured', async () => {

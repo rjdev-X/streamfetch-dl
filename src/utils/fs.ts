@@ -1,4 +1,5 @@
-import { copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { access, copyFile, mkdir, rename, rm, stat } from 'node:fs/promises';
+import { InvalidArgumentError } from '../errors.js';
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,4 +74,29 @@ export function defaultCacheDir(): string {
     resolvedCacheDir = path.join(os.tmpdir(), 'streamfetch-dl-cache');
   }
   return resolvedCacheDir;
+}
+
+/** Make sure files can be saved into `dir` before any downloading starts, with a plain-words error when not. */
+export async function ensureWritableDir(dir: string): Promise<void> {
+  const resolved = path.resolve(dir);
+  try {
+    await mkdir(resolved, { recursive: true });
+    await access(resolved, constants.W_OK);
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    const why =
+      code === 'EEXIST' || code === 'ENOTDIR'
+        ? 'that path (or a part of it) is a file, not a folder'
+        : code === 'EACCES' || code === 'EPERM'
+          ? 'no permission to write there'
+          : code === 'EROFS'
+            ? 'the folder is read-only'
+            : cause instanceof Error
+              ? cause.message
+              : String(cause);
+    throw new InvalidArgumentError(`Cannot save into ${resolved}: ${why}.`, {
+      hint: 'Choose a folder you can write to (outputDir, or --output on the command line).',
+      cause,
+    });
+  }
 }

@@ -323,6 +323,12 @@ describe('failure classification', () => {
       'NETWORK',
     ],
     ['ERROR: something odd happened', 'EXTRACTOR'],
+    [
+      'Usage: yt-dlp [OPTIONS] URL [URL...]\n\nyt-dlp: error: invalid rate limit specified',
+      'INVALID_ARGUMENT',
+    ],
+    ['yt-dlp: error: unsupported browser specified for cookies: "bogus"', 'INVALID_ARGUMENT'],
+    ['gallery-dl: error: unrecognized arguments: --nope', 'INVALID_ARGUMENT'],
   ])('%s → %s', (stderr, code) => {
     expect(classifyFailure(stderr, 'extract').code).toBe(code);
   });

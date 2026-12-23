@@ -37,7 +37,11 @@ export function truncateUtf8(input: string, maxBytes: number): string {
 export type TemplateValues = Record<string, string | number | undefined>;
 
 /** Preserve unknown tokens; missing values become empty. */
-export function renderTemplate(template: string, values: TemplateValues): string {
+/**
+ * Fill `{title}`-style tokens. `extension` is the one the caller adds afterwards: a template that already ends with it
+ * (`mine.mp4`) does not end up as `mine.mp4.mp4`.
+ */
+export function renderTemplate(template: string, values: TemplateValues, extension?: string): string {
   const rendered = template.replace(/\{([a-zA-Z]+)\}/g, (match, key: string) => {
     if (!(key in values)) return match;
     const value = values[key];
@@ -48,5 +52,10 @@ export function renderTemplate(template: string, values: TemplateValues): string
     .replace(/\[\s*\]|\(\s*\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
-  return sanitizeFilename(tidied);
+  const suffix = extension ? `.${extension.toLowerCase()}` : '';
+  const bare =
+    suffix && tidied.length > suffix.length && tidied.toLowerCase().endsWith(suffix)
+      ? tidied.slice(0, -suffix.length)
+      : tidied;
+  return sanitizeFilename(bare);
 }

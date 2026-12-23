@@ -17,6 +17,7 @@ import {
   AgeRestrictedError,
   AuthRequiredError,
   BotCheckError,
+  DrmProtectedError,
   FfmpegNotFoundError,
   FileExistsError,
   GalleryDlNotFoundError,
@@ -24,8 +25,14 @@ import {
   LiveStreamError,
   NetworkError,
   NoSuitableFormatError,
+  PoTokenError,
+  PrivateVideoError,
+  MembersOnlyError,
+  RegionBlockedError,
   UnsupportedUrlError,
+  VideoUnavailableError,
   YtDlpError,
+  type StreamFetchError,
   isAbortLike,
   throwIfAborted,
 } from './errors.js';
@@ -66,7 +73,8 @@ import {
 } from './image/tools.js';
 import { probeFfmpeg, runFfmpeg } from './ffmpeg/run.js';
 import { silentLogger } from './logger.js';
-import { blamesSolver, explainNoFormats } from './ytdlp/failures.js';
+import { assertClientOptions, assertDownloadOptions } from './utils/validate.js';
+import { blamesSolver, classifyFailure, explainNoFormats } from './ytdlp/failures.js';
 import type { SelectOptions } from './selector/select.js';
 import { formatVideoCodec } from './selector/compat.js';
 import {
@@ -117,7 +125,14 @@ import {
 } from './utils/cookie-server.js';
 import { headerToNetscape, loadCookiesAsNetscape, withSapisid } from './utils/cookies.js';
 import { renderTemplate, sanitizeFilename } from './utils/filename.js';
-import { defaultCacheDir, fileSize, moveFile, pathExists, removeQuietly } from './utils/fs.js';
+import {
+  defaultCacheDir,
+  ensureWritableDir,
+  fileSize,
+  moveFile,
+  pathExists,
+  removeQuietly,
+} from './utils/fs.js';
 import { RequestGovernor } from './utils/governor.js';
 import { urlExpiresAt } from './utils/http.js';
 import { createProxyFetch } from './utils/proxy.js';
@@ -275,12 +290,39 @@ function mayHaveNoFormats(video: ExtractedVideo): boolean {
 }
 
 /** `selectFormats`, but when there is nothing to select the error says why (from yt-dlp's warnings). */
+/** The errors yt-dlp reports as plain warnings once `--ignore-no-formats-error` is on: the video exists but cannot be had. */
+const REFUSALS = [
+  BotCheckError,
+  AgeRestrictedError,
+  PrivateVideoError,
+  MembersOnlyError,
+  RegionBlockedError,
+  DrmProtectedError,
+  PoTokenError,
+  AuthRequiredError,
+  VideoUnavailableError,
+];
+
+/** Turn a warning such as "Sign in to confirm you're not a bot" or "This video is private" into its typed error. */
+function errorFromWarnings(warnings: readonly string[], url: string): StreamFetchError | undefined {
+  for (const warning of warnings) {
+    const error = classifyFailure(`ERROR: ${warning}`, 'extract', url);
+    if (REFUSALS.some((refusal) => error instanceof refusal)) {
+      if (error.details) error.details.warnings = warnings;
+      return error;
+    }
+  }
+  return undefined;
+}
+
 function selectFor(info: VideoInfo, formats: MediaFormat[], options: SelectOptions) {
   try {
     return selectFormats(formats, options);
   } catch (error) {
     if (!(error instanceof NoSuitableFormatError) || error.details?.reason !== 'no-formats') throw error;
     const warnings = info.warnings ?? [];
+    const named = errorFromWarnings(warnings, info.url);
+    if (named) throw named;
     const why = explainNoFormats(warnings);
     const said = warnings.slice(0, 2).join(' | ');
     throw new NoSuitableFormatError(
@@ -338,6 +380,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   readonly #extractions = new Map<string, CachedExtraction>();
   #ready: Promise<{ extractor: Extractor; fetch: typeof fetch }> | undefined;
   #ffmpeg: Promise<ResolvedFfmpeg> | undefined;
+  #fetchReady: Promise<typeof fetch> | undefined;
   #binary: Promise<ResolvedYtDlp> | undefined;
   #config: Promise<EngineConfig> | undefined;
   #gallery: Promise<ResolvedGalleryDl> | undefined;
@@ -360,6 +403,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
   constructor(options: StreamFetchOptions = {}) {
     super();
+    assertClientOptions(options);
     this.#options = { ...options };
     this.#logger = options.logger ?? silentLogger;
     this.#secrets = new SecretFiles(options.tempDir);
@@ -387,17 +431,32 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     await this.close();
   }
 
-  #engineBinary(signal?: AbortSignal): Promise<ResolvedYtDlp> {
-    this.#binary ??= resolveYtDlp({
-      path: this.#options.ytdlpPath,
-      cacheDir: this.#options.cacheDir,
-      autoInstall: this.#options.ytdlpAutoInstall,
-      autoUpdate: this.#options.ytdlpAutoUpdate,
-      channel: this.#channel,
-      fetch: this.#options.fetch,
-      logger: this.#logger,
-      signal,
+  /** The fetch for our own requests (engine downloads, thumbnails): the caller's, or one that goes through `proxy`. */
+  #baseFetch(): Promise<typeof fetch> {
+    this.#fetchReady ??= (async () => {
+      const { fetch: custom, proxy } = this.#options;
+      if (custom) return custom;
+      return proxy && !/^socks/i.test(proxy) ? createProxyFetch(proxy) : globalThis.fetch;
+    })();
+    this.#fetchReady.catch(() => {
+      this.#fetchReady = undefined;
     });
+    return this.#fetchReady;
+  }
+
+  #engineBinary(signal?: AbortSignal): Promise<ResolvedYtDlp> {
+    this.#binary ??= this.#baseFetch().then((fetchFn) =>
+      resolveYtDlp({
+        path: this.#options.ytdlpPath,
+        cacheDir: this.#options.cacheDir,
+        autoInstall: this.#options.ytdlpAutoInstall,
+        autoUpdate: this.#options.ytdlpAutoUpdate,
+        channel: this.#channel,
+        fetch: fetchFn,
+        logger: this.#logger,
+        signal,
+      }),
+    );
     this.#binary.catch(() => {
       this.#binary = undefined;
     });
@@ -744,11 +803,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   #init(): Promise<{ extractor: Extractor; fetch: typeof fetch }> {
     this.#ready ??= (async () => {
       const options = this.#options;
-      const fetchFn =
-        options.fetch ??
-        (options.proxy && !/^socks/i.test(options.proxy)
-          ? await createProxyFetch(options.proxy)
-          : globalThis.fetch);
+      const fetchFn = await this.#baseFetch();
       if (options.extractor) return { extractor: options.extractor, fetch: fetchFn };
       const handle: EngineHandle = {
         binary: (signal) => this.#engineBinary(signal),
@@ -796,15 +851,17 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   }
 
   #galleryBinary(signal?: AbortSignal): Promise<ResolvedGalleryDl> {
-    this.#gallery ??= resolveGalleryDl({
-      path: this.#options.gallerydlPath,
-      cacheDir: this.#options.cacheDir,
-      autoInstall: this.#options.gallerydlAutoInstall,
-      autoUpdate: this.#options.gallerydlAutoUpdate ?? this.#options.ytdlpAutoUpdate,
-      fetch: this.#options.fetch,
-      logger: this.#logger,
-      signal,
-    });
+    this.#gallery ??= this.#baseFetch().then((fetchFn) =>
+      resolveGalleryDl({
+        path: this.#options.gallerydlPath,
+        cacheDir: this.#options.cacheDir,
+        autoInstall: this.#options.gallerydlAutoInstall,
+        autoUpdate: this.#options.gallerydlAutoUpdate ?? this.#options.ytdlpAutoUpdate,
+        fetch: fetchFn,
+        logger: this.#logger,
+        signal,
+      }),
+    );
     this.#gallery.catch(() => {
       this.#gallery = undefined;
     });
@@ -822,7 +879,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   ): Promise<ResolvedGalleryDl & { updated: boolean; previous?: string }> {
     const result = await updateGalleryDl({
       cacheDir: this.#options.cacheDir,
-      fetch: this.#options.fetch,
+      fetch: await this.#baseFetch(),
       logger: this.#logger,
       force: options.force,
       signal: options.signal,
@@ -986,7 +1043,8 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     try {
       return { kind: 'media', result: await this.download(target.info, mediaOptions) };
     } catch (error) {
-      if (error instanceof NoSuitableFormatError && isWeb) return pictures(error);
+      // gallery-dl has no YouTube support: keep yt-dlp's explanation instead of trying a second engine for nothing.
+      if (error instanceof NoSuitableFormatError && isWeb && !isYouTubeInput(url)) return pictures(error);
       throw error;
     }
   }
@@ -1013,7 +1071,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     const result = await updateYtDlp({
       cacheDir: this.#options.cacheDir,
       channel: this.#channel,
-      fetch: this.#options.fetch,
+      fetch: await this.#baseFetch(),
       logger: this.#logger,
       force: options.force,
       signal: options.signal,
@@ -1123,6 +1181,13 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     query: string,
     options: { limit?: number; site?: string; signal?: AbortSignal } = {},
   ): Promise<PlaylistInfo> {
+    if (typeof query !== 'string' || !query.trim())
+      throw new InvalidArgumentError('Type something to search for.');
+    if (options.limit !== undefined && !(Number.isInteger(options.limit) && options.limit >= 1)) {
+      throw new InvalidArgumentError(
+        `Invalid limit: ${JSON.stringify(options.limit)}. Use a whole number from 1.`,
+      );
+    }
     const { extractor } = await this.#init();
     if (!extractor.search) throw new InvalidArgumentError(`The ${extractor.name} extractor cannot search.`);
     return this.#withSessionRotation(() => extractor.search!(query, options));
@@ -1198,6 +1263,8 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   }
 
   async download(input: string | VideoInfo, options: DownloadOptions = {}): Promise<DownloadResult> {
+    assertDownloadOptions(options);
+    await ensureWritableDir(options.outputDir ?? process.cwd());
     const started = Date.now();
     const { signal } = options;
     let info = typeof input === 'string' ? await this.getInfo(input, { signal }) : input;
@@ -1423,7 +1490,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
       }
       if (typeof options.live === 'object' && options.live.fromStart) args.push('--live-from-start');
       if (options.chunkSize) args.push('--http-chunk-size', String(options.chunkSize));
-      if (options.retries !== undefined) args.push('--retries', String(options.retries));
+      args.push('--retries', String(options.retries ?? 5)); // documented default; yt-dlp's own is 10
       args.push(...(options.ytdlpArgs ?? []));
 
       const report = this.#progressReporter(info.id, options);
@@ -1480,34 +1547,47 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     } = {},
   ): Promise<BatchItemResult[]> {
     const { concurrency = 2, onItemDone, playlist, playlistItems, ...downloadOptions } = options;
-    const targets = await Promise.all(
-      inputs.map(async (input) =>
-        this.resolve(input, {
-          signal: downloadOptions.signal,
-          playlist,
-          items: playlistItems,
-        }).then((target) => ({ input, target })),
-      ),
+    // Look every link up first (a few at a time); a link that cannot be resolved becomes a failed item, not a failed batch.
+    const resolved = await runQueue(
+      inputs,
+      concurrency,
+      (input) =>
+        this.resolve(input, { signal: downloadOptions.signal, playlist, items: playlistItems }).then(
+          (target) => ({ input, target }),
+        ),
+      downloadOptions.signal,
     );
-    const jobs: { input: string; url: string }[] = [];
+    const jobs: { input: string; url: string; error?: unknown }[] = [];
     const seen = new Set<string>();
-    for (const { input, target } of targets) {
+    resolved.forEach((outcome, index) => {
+      const input = inputs[index] as string;
+      if (!outcome.ok) {
+        jobs.push({ input, url: input, error: outcome.error });
+        return;
+      }
+      const { target } = outcome.value;
       const list =
         target.kind === 'video'
           ? [{ input, url: target.info.url || normalizeInput(input) }]
           : target.playlist.entries.map((e) => ({ input: e.url, url: e.url }));
-      if (list.length === 0) throw new InvalidArgumentError(`Nothing to download at ${input}.`);
+      if (list.length === 0) {
+        jobs.push({ input, url: input, error: new InvalidArgumentError(`Nothing to download at ${input}.`) });
+        return;
+      }
       for (const job of list) {
         if (seen.has(job.url)) continue;
         seen.add(job.url);
         jobs.push(job);
       }
-    }
+    });
 
     const settled = await runQueue(
       jobs,
       concurrency,
-      async ({ url }) => this.download(url, downloadOptions),
+      async ({ url, error }) => {
+        if (error) throw error;
+        return this.download(url, downloadOptions);
+      },
       downloadOptions.signal,
     );
     return settled.map((outcome, index) => {
@@ -1526,6 +1606,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
   /** Stream one existing format without ffmpeg; separate tracks are not merged. */
   async stream(input: string | VideoInfo, options: StreamOptions = {}): Promise<StreamFetchStream> {
+    assertDownloadOptions(options);
     const { signal } = options;
     const initial = typeof input === 'string' ? await this.getInfo(input, { signal }) : input;
     const { info, extracted } = await this.#extractedFor(initial, signal);
@@ -1607,19 +1688,23 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   ): Promise<DownloadResult> {
     const { image } = plan;
     const ext = plan.ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
-    const name = renderTemplate(options.filename ?? DEFAULT_FILENAME_TEMPLATE, {
-      title: info.title,
-      id: info.id,
-      author: info.author,
-      channel: info.author,
-      extractor: info.extractor,
-      height: image.height,
-      quality: image.qualityLabel,
-      formatId: image.id,
-      itag: image.id,
-      date: info.uploadDate?.slice(0, 10),
-      container: ext,
-    });
+    const name = renderTemplate(
+      options.filename ?? DEFAULT_FILENAME_TEMPLATE,
+      {
+        title: info.title,
+        id: info.id,
+        author: info.author,
+        channel: info.author,
+        extractor: info.extractor,
+        height: image.height,
+        quality: image.qualityLabel,
+        formatId: image.id,
+        itag: image.id,
+        date: info.uploadDate?.slice(0, 10),
+        container: ext,
+      },
+      ext,
+    );
     const outputPath = path.resolve(options.outputDir ?? process.cwd(), `${name}.${ext}`);
     const done = (size: number, skipped: boolean): DownloadResult => {
       const result: DownloadResult = {
@@ -1858,24 +1943,28 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
   #outputPath(info: VideoInfo, plan: VideoPlan | AudioPlan, ext: string, options: DownloadOptions): string {
     const video = plan.kind === 'video' ? plan.video : undefined;
-    const name = renderTemplate(options.filename ?? DEFAULT_FILENAME_TEMPLATE, {
-      title: info.title,
-      id: info.id,
-      author: info.author,
-      channel: info.author,
-      extractor: info.extractor,
-      height: video?.height !== undefined ? Math.min(video.height, video.width ?? video.height) : undefined,
-      fps: video?.fps,
-      quality:
-        video?.qualityLabel ??
-        (plan.kind === 'audio'
-          ? `${Math.round((plan.audio.avgBitrate ?? plan.audio.bitrate) / 1000)}kbps`
-          : undefined),
-      itag: video?.id ?? plan.audio?.id,
-      formatId: video?.id ?? plan.audio?.id,
-      date: info.uploadDate?.slice(0, 10),
-      container: ext,
-    });
+    const name = renderTemplate(
+      options.filename ?? DEFAULT_FILENAME_TEMPLATE,
+      {
+        title: info.title,
+        id: info.id,
+        author: info.author,
+        channel: info.author,
+        extractor: info.extractor,
+        height: video?.height !== undefined ? Math.min(video.height, video.width ?? video.height) : undefined,
+        fps: video?.fps,
+        quality:
+          video?.qualityLabel ??
+          (plan.kind === 'audio'
+            ? `${Math.round((plan.audio.avgBitrate ?? plan.audio.bitrate) / 1000)}kbps`
+            : undefined),
+        itag: video?.id ?? plan.audio?.id,
+        formatId: video?.id ?? plan.audio?.id,
+        date: info.uploadDate?.slice(0, 10),
+        container: ext,
+      },
+      ext,
+    );
     return path.resolve(options.outputDir ?? process.cwd(), `${name}.${ext}`);
   }
 
