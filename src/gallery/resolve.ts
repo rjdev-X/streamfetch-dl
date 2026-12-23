@@ -26,7 +26,7 @@ export interface ResolvedGalleryDl {
 const WEB = 'https://codeberg.org/mikf/gallery-dl';
 const API = 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest';
 /** Used only when Codeberg cannot be asked for the latest release. */
-export const PINNED_TAG = 'v1.32.18';
+export const PINNED_TAG = 'v1.32.23';
 
 const DAY_MS = 24 * 3600 * 1000;
 const PROBE_TIMEOUT_MS = 30_000;
