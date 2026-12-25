@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import {
@@ -12,6 +11,7 @@ import {
 } from './download/chunked.js';
 import { SpeedMeter, createThrottle } from './download/progress.js';
 import { runQueue } from './download/queue.js';
+import { configureScratch, scratchRoot } from './ytdlp/scratch.js';
 import { downloadToFile } from './download/resume.js';
 import {
   AgeRestrictedError,
@@ -407,6 +407,7 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
     this.#options = { ...options };
     this.#logger = options.logger ?? silentLogger;
     this.#secrets = new SecretFiles(options.tempDir);
+    configureScratch({ tempDir: options.tempDir, cacheDir: options.cacheDir || undefined });
     this.#governor = new RequestGovernor(options.requestPacing);
     this.#channel =
       options.ytdlpChannel ?? (process.env.STREAMFETCH_YTDLP_CHANNEL as YtDlpChannel | undefined) ?? 'stable';
@@ -821,7 +822,14 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
   }
 
   resolveFfmpeg(): Promise<ResolvedFfmpeg> {
-    this.#ffmpeg ??= resolveFfmpeg(this.#options.ffmpegPath);
+    this.#ffmpeg ??= this.#baseFetch().then((fetchFn) =>
+      resolveFfmpeg(this.#options.ffmpegPath, process.env, {
+        cacheDir: this.#options.cacheDir,
+        autoInstall: this.#options.ffmpegAutoInstall,
+        fetch: fetchFn,
+        logger: this.#logger,
+      }),
+    );
     this.#ffmpeg.catch(() => {
       this.#ffmpeg = undefined;
     });
@@ -1970,7 +1978,8 @@ export class StreamFetch extends EventEmitter<StreamFetchEvents> {
 
   async #createTempDir(info: VideoInfo, discriminator: string): Promise<string> {
     const key = createHash('sha1').update(`${info.url}|${discriminator}`).digest('hex').slice(0, 10);
-    const root = this.#options.tempDir ?? os.tmpdir();
+    // Pieces of a download can be hundreds of MB: not into a small RAM disk (see scratch.ts).
+    const root = this.#options.tempDir ?? scratchRoot(1024 * 1024 * 1024).dir;
     const label = sanitizeFilename(info.id)
       .replace(/[^\w.-]/g, '_')
       .slice(0, 40);

@@ -5,6 +5,47 @@ automatic workflow list the engine versions they were tested with.
 
 ## Unreleased
 
+## 1.0.4 - 2026-12-25
+
+### Fixed
+
+- **`[PYI-...] Failed to extract ...: decompression resulted in return code -1` on bot and game panels.** The single-file
+  yt-dlp / gallery-dl unpack about 90 MB into the temp folder every time they start. Panels often give `/tmp` only 100 MB:
+  one copy fits, but a video and its audio download run two at once, both fail, and the half-unpacked folders they leave
+  keep `/tmp` full, so every later start failed too until the container was restarted (the old hint "update the engine"
+  was wrong for this). Now:
+  - **yt-dlp is installed as its one-directory build by default** (`yt-dlp_linux.zip`, `_musllinux`, `_aarch64`,
+    `_armv7l`, `_macos`, `_win`, `_win_arm64`, `_win_x86`). It unpacks nothing when it starts, so `/tmp` size no longer
+    matters, it starts about 40% faster, and any number of downloads can run at once. The zip is verified against the
+    release's `SHA2-256SUMS`, unpacked by a small built-in extractor, test-run, and only then swapped in. Updates and
+    rollback work as before (`prev-yt-dlp-app/` is the backup). If the zip cannot be used (not published, damaged, does
+    not run) the single-file build is installed as before, and the zip is tried again after a week.
+  - An existing single-file install moves to the one-directory build at the next update check, or immediately when it
+    cannot unpack in the temp folder. `STREAMFETCH_YTDLP_LAYOUT=onefile` keeps the single file.
+  - Programs that still unpack themselves (gallery-dl, a single-file yt-dlp you point to) get their own unpack folder per
+    run, deleted when the run ends (also after a kill or an abort); folders of crashed processes are swept once per
+    process. The folder is made in the OS temp dir only when that has room, otherwise next to the engine cache
+    (`<cacheDir>/tmp`); `tempDir` / `STREAMFETCH_TMPDIR` choose one yourself. Those runs wait for each other only when the
+    free space would not fit another copy; there is no fixed limit on how many run at once.
+  - a run that still fails to unpack is cleaned up and repeated once somewhere else; if it keeps failing you get the new
+    `EngineStartError` (`ENGINE_START_FAILED`, exit code 6, HTTP 503) that names the folder and how much room it has,
+    instead of a confusing yt-dlp error. The version self-test no longer mistakes this for a broken engine;
+  - the pieces of a download (video and audio before they are merged) and the server's and `frame`'s working folders use
+    the same roomy folder, so a long video no longer fills a small RAM disk;
+  - `streamfetch-dl doctor` shows whether the engine needs an unpack folder and how much room it has.
+- Cancelling a yt-dlp run now returns after the process is gone and its folder is deleted.
+- **CI:** macOS runners (often unavailable on GitHub) no longer fail the whole run, jobs have timeouts, and Dependabot no
+  longer proposes TypeScript 6.1 or newer, which `typescript-eslint` cannot install yet.
+
+### Added
+
+- **ffmpeg downloads itself when nothing else is found.** After the option, `STREAMFETCH_FFMPEG_PATH`, the optional
+  `ffmpeg-static` package and `PATH`, streamfetch-dl fetches the same static build into `<cacheDir>/bin` once (about 30 MB,
+  SHA-256 pinned, test-run before use). So `npm install --omit=optional`, blocked install scripts and a missing system
+  ffmpeg no longer break video merging. Turn it off with `ffmpegAutoInstall: false`; `FFMPEG_BINARIES_URL` selects a mirror.
+- `STREAMFETCH_ENGINE_UNPACK=always|never` overrides the guess of which engines unpack themselves.
+- `docs/ARCHITECTURE.md`: a map of the source for people who want to read or extend the code.
+
 ## 1.0.3 - 2026-12-23
 
 ### Fixed

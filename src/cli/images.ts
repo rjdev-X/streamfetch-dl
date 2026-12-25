@@ -1,5 +1,4 @@
-import { access, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { access, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import pc from 'picocolors';
 import { InvalidArgumentError } from '../errors.js';
@@ -21,6 +20,7 @@ import {
   warn,
 } from './output.js';
 import { INIT_EXAMPLE, INIT_SERVER } from './templates.js';
+import { makeScratchDir } from '../ytdlp/scratch.js';
 
 type Value = string | number | undefined;
 
@@ -216,7 +216,7 @@ async function localVideo(
       throw new InvalidArgumentError(`File not found: ${input}`);
     return { file, offset: 0, cleanup: async () => undefined, fromLink: false };
   }
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'streamfetch-'));
+  const dir = await makeScratchDir('streamfetch-');
   const pre = Math.max(0, window.start - 2);
   say(pc.dim('Downloading the video first…'));
   const downloaded = await yt.download(input, {

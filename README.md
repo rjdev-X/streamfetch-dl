@@ -119,7 +119,7 @@ Step-by-step help for Windows PowerShell, macOS, Ubuntu, Raspberry Pi, WSL and D
 <details>
 <summary><b>Does it need Python, yt-dlp or ffmpeg?</b></summary>
 
-No. On first use streamfetch-dl downloads yt-dlp (and gallery-dl when you ask for pictures) into a cache folder. ffmpeg comes with the package through `ffmpeg-static`. Delete the cache folder at any time and it is fetched again.
+No. On first use streamfetch-dl downloads yt-dlp (and gallery-dl when you ask for pictures) into a cache folder. ffmpeg comes with the package through `ffmpeg-static`, and if that is missing (for example after `npm install --omit=optional`) streamfetch-dl downloads the same build itself. yt-dlp is installed as its one-directory build, which needs no space in `/tmp` and starts fast, so it also works on bot panels with a tiny temp folder. Delete the cache folder at any time and it is fetched again.
 
 Not supported: Termux on plain Android, and browsers, Cloudflare Workers and Vercel Edge (nothing there can run programs).
 
@@ -444,6 +444,7 @@ More recipes and the live docs: **[rjdev-x.github.io/streamfetch-dl](https://rjd
 | `username`, `password`        | Log in on sites that need an account.                                                      |
 | `videoPassword`               | Password for protected videos (for example on Vimeo).                                      |
 | `ffmpegPath`                  | Use your own ffmpeg instead of the bundled one.                                            |
+| `ffmpegAutoInstall`           | Download ffmpeg when none is found (default `true`).                                       |
 | `ytdlpPath`, `gallerydlPath`  | Use your own yt-dlp / gallery-dl instead of the managed copies.                            |
 | `ytdlpChannel`                | `'stable'` (default), `'nightly'` or `'master'`.                                           |
 | `ytdlpAutoUpdate`             | `'daily'` (default), `'weekly'` or `false`. gallery-dl follows it by default.              |
@@ -540,15 +541,15 @@ gallery-dl has no ready-made build for them. Install it yourself (`pip install g
 <details>
 <summary><b>More fixes</b></summary>
 
-| Problem                           | What to do                                                                               |
-| --------------------------------- | ---------------------------------------------------------------------------------------- |
-| "ffmpeg not found"                | `npm rebuild ffmpeg-static`, or install ffmpeg and set `STREAMFETCH_FFMPEG_PATH`.        |
-| "yt-dlp not found" / cannot run   | Make sure `github.com` is reachable, or install yt-dlp and set `STREAMFETCH_YTDLP_PATH`. |
-| `npm` is not recognised (Windows) | Close and reopen the terminal after installing Node.js.                                  |
-| PowerShell blocks `npm`           | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use CMD.                   |
-| `EACCES` on `npm install -g`      | Use nvm, or `npm config set prefix ~/.npm-global`.                                       |
-| Not available in your country     | Use a `proxy` in another country, or `location: 'US'`.                                   |
-| Private or members-only video     | It needs a login: `username` / `password` where the site supports it, or your cookies.   |
+| Problem                           | What to do                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------ |
+| "ffmpeg not found"                | It could not be downloaded: set `STREAMFETCH_FFMPEG_PATH`, or `npm rebuild ffmpeg-static`. |
+| "yt-dlp not found" / cannot run   | Make sure `github.com` is reachable, or install yt-dlp and set `STREAMFETCH_YTDLP_PATH`.   |
+| `npm` is not recognised (Windows) | Close and reopen the terminal after installing Node.js.                                    |
+| PowerShell blocks `npm`           | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use CMD.                     |
+| `EACCES` on `npm install -g`      | Use nvm, or `npm config set prefix ~/.npm-global`.                                         |
+| Not available in your country     | Use a `proxy` in another country, or `location: 'US'`.                                     |
+| Private or members-only video     | It needs a login: `username` / `password` where the site supports it, or your cookies.     |
 
 Run `streamfetch-dl doctor` and attach its output when you [open an issue](https://github.com/rjdev-X/streamfetch-dl/issues). More: [Troubleshooting](docs/TROUBLESHOOTING.md).
 
@@ -564,6 +565,7 @@ Run `streamfetch-dl doctor` and attach its output when you [open an issue](https
 | [API reference](docs/API.md)                              | Every function, option, type and error                    |
 | [CLI reference](docs/CLI.md)                              | Every terminal flag and exit code                         |
 | [Troubleshooting](docs/TROUBLESHOOTING.md)                | Fixes for common problems                                 |
+| [Architecture](docs/ARCHITECTURE.md)                      | How the source is organised, for contributors             |
 | [Releasing](docs/RELEASING.md)                            | Automatic publishing to npm, step by step                 |
 | [Examples](examples)                                      | Ready-to-run code (ESM, CommonJS, TypeScript, everything) |
 | [Changelog](CHANGELOG.md)                                 | What changed in each version                              |

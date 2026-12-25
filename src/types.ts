@@ -419,8 +419,13 @@ export interface StreamFetchOptions {
   cookiesFromBrowser?: string;
   /** HTTP(S)/SOCKS proxy URL, e.g. `http://user:pass@127.0.0.1:8080` or `socks5://127.0.0.1:1080`. */
   proxy?: string;
-  /** Explicit ffmpeg binary. Default: `STREAMFETCH_FFMPEG_PATH`, then ffmpeg-static, then `PATH`. */
+  /**
+   * Explicit ffmpeg binary. Default: `STREAMFETCH_FFMPEG_PATH`, then ffmpeg-static, then `PATH`, then a copy that
+   * streamfetch-dl downloads once into its cache folder.
+   */
   ffmpegPath?: string;
+  /** Download ffmpeg into the cache folder when none is found (verified by checksum). Default `true`. */
+  ffmpegAutoInstall?: boolean;
   /** Explicit yt-dlp binary. Default: `STREAMFETCH_YTDLP_PATH`, managed copy, then `PATH`. */
   ytdlpPath?: string;
   /** Download yt-dlp from its GitHub releases when none is found. Default `true`. */
@@ -478,7 +483,12 @@ export interface StreamFetchOptions {
   location?: string;
   /** Directory for yt-dlp's and streamfetch-dl's caches. `false` disables persistence. */
   cacheDir?: string | false;
-  /** Directory for temporary download files. Default: OS temp dir. */
+  /**
+   * Directory for temporary download files, secrets and the folders the standalone yt-dlp / gallery-dl unpack
+   * themselves into (about 90 MB per running copy). Default: the OS temp dir, or a folder next to the engine cache
+   * when the temp dir has too little room (many panels give `/tmp` only 100 MB). The `STREAMFETCH_TMPDIR`
+   * environment variable does the same. Shared by all instances in the process.
+   */
   tempDir?: string;
   /** Custom fetch for thumbnails and the direct engine (takes precedence over `proxy`). */
   fetch?: typeof fetch;

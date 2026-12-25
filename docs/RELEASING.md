@@ -78,14 +78,14 @@ for the permissions it needs itself, but an organization policy can restrict the
 - **Settings → General → Social preview → Upload an image:** `docs/assets/social-preview.png` (1280×640). This is the picture
   shown when the link is shared on WhatsApp, X, Discord and so on. (GitHub accepts PNG, JPG and GIF here, not SVG.)
 
-## Shipping the next release (1.0.3)
+## Shipping the next release (1.0.4)
 
-The code is already at version `1.0.3`; bump it yourself only if npm already has that number. Publish it by hand, or let the workflow do it:
+The code is already at version `1.0.4`; bump it yourself only if npm already has that number. Publish it by hand, or let the workflow do it:
 
-- **By hand:** `npm run build && npm publish`, then `git tag v1.0.3 && git push --tags`.
-- **With the workflow:** run **Actions → Release → Run workflow** with **bump: none**. It tests everything, tags `v1.0.3`,
+- **By hand:** `npm run build && npm publish`, then `git tag v1.0.4 && git push --tags`.
+- **With the workflow:** run **Actions → Release → Run workflow** with **bump: none**. It tests everything, tags `v1.0.4`,
   publishes to npm and creates the GitHub release. Do not pick `patch` here: the version is already bumped, so `patch`
-  would publish `1.0.4` and leave `1.0.3` unused.
+  would publish `1.0.5` and leave `1.0.4` unused.
 
 ## Everyday use
 

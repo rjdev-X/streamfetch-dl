@@ -1,6 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { YtDlpNotFoundError, toAbortError } from '../errors.js';
 import { ffmpegEnv, ffmpegFromYtDlpArgs } from '../ffmpeg/env.js';
+import { classifyFailure } from './failures.js';
+import {
+  beginEngineRun,
+  engineGate,
+  needsUnpack,
+  isUnpackFailure,
+  reportUnpackFailure,
+  type EngineRun,
+} from './scratch.js';
 
 export interface RunYtDlpOptions {
   binary: string;
@@ -93,28 +102,75 @@ function withFfmpegEnv(env: NodeJS.ProcessEnv, args: readonly string[]): NodeJS.
   return ffmpeg ? ffmpegEnv(ffmpeg, env) : env;
 }
 
-/** Spawn yt-dlp in its own process group, without a shell. */
+const engineRuns = new WeakMap<ChildProcess, EngineRun>();
+
+/** The private unpack folder of a process started by `spawnYtDlp`. */
+export function engineRunOf(child: ChildProcess): EngineRun | undefined {
+  return engineRuns.get(child);
+}
+
+/**
+ * Spawn yt-dlp in its own process group, without a shell. The process gets a private unpack folder (see scratch.ts)
+ * that is deleted when it ends. Callers that start many processes should hold a slot of `engineGate` meanwhile.
+ */
 export function spawnYtDlp(
   binary: string,
   args: string[],
   options: { env?: NodeJS.ProcessEnv | undefined; cwd?: string | undefined; stdout?: 'pipe' | 'ignore' } = {},
 ): ChildProcess {
-  return spawn(binary, args, {
-    windowsHide: true,
-    stdio: ['ignore', options.stdout ?? 'pipe', 'pipe'],
-    env: withFfmpegEnv(options.env ?? ytdlpEnv(), args),
-    ...(options.cwd ? { cwd: options.cwd } : {}),
-    // Own process group on POSIX so the whole tree can be signalled.
-    detached: process.platform !== 'win32',
-  });
+  // Only a program that unpacks itself needs a private unpack folder.
+  const run = needsUnpack(binary) ? beginEngineRun() : undefined;
+  let child: ChildProcess;
+  try {
+    child = spawn(binary, args, {
+      windowsHide: true,
+      stdio: ['ignore', options.stdout ?? 'pipe', 'pipe'],
+      env: { ...withFfmpegEnv(options.env ?? ytdlpEnv(), args), ...run?.env },
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      // Own process group on POSIX so the whole tree can be signalled.
+      detached: process.platform !== 'win32',
+    });
+  } catch (error) {
+    void run?.finish();
+    throw error;
+  }
+  if (run) {
+    engineRuns.set(child, run);
+    child.once('close', () => void run.finish());
+    child.once('error', () => void run.finish());
+  }
+  return child;
 }
 
 /** Run yt-dlp without a shell. Resolves with the exit code; callers classify failures from stderr. */
-export function runYtDlp(options: RunYtDlpOptions): Promise<RunYtDlpResult> {
+export async function runYtDlp(options: RunYtDlpOptions): Promise<RunYtDlpResult> {
+  const first = await runOnce(options);
+  if (first.result.code === 0 || !isUnpackFailure(first.result.stderr) || options.signal?.aborted)
+    return first.result;
+  // The program could not unpack itself (full temp folder). Clean up, avoid that folder, and try once more.
+  if (first.root) reportUnpackFailure(first.root);
+  return (await runOnce(options)).result;
+}
+
+async function runOnce(
+  options: RunYtDlpOptions,
+): Promise<{ result: RunYtDlpResult; root: string | undefined }> {
+  if (options.signal?.aborted) throw toAbortError(options.signal);
+  const release = needsUnpack(options.binary) ? await engineGate.acquire(options.signal) : () => undefined;
+  try {
+    return await spawnAndWait(options);
+  } finally {
+    release();
+  }
+}
+
+function spawnAndWait(
+  options: RunYtDlpOptions,
+): Promise<{ result: RunYtDlpResult; root: string | undefined }> {
   const { binary, args, signal, onStdoutLine, onStderrLine } = options;
   if (signal?.aborted) return Promise.reject(toAbortError(signal));
 
-  return new Promise<RunYtDlpResult>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
       child = spawnYtDlp(binary, args, { env: options.env, cwd: options.cwd });
@@ -134,12 +190,15 @@ export function runYtDlp(options: RunYtDlpOptions): Promise<RunYtDlpResult> {
       settled = true;
       signal?.removeEventListener('abort', onAbort);
       if (error) reject(error);
-      else resolve({ code, stdout, stderr });
+      else resolve({ result: { code, stdout, stderr }, root: engineRunOf(child)?.root });
     };
 
+    let abortError: Error | undefined;
     const onAbort = () => {
+      abortError = toAbortError(signal);
       killTree(child);
-      finish(toAbortError(signal));
+      // Report the abort once the process is gone and its unpack folder is deleted, but never wait long for that.
+      setTimeout(() => finish(abortError), 5_000).unref();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -162,7 +221,82 @@ export function runYtDlp(options: RunYtDlpOptions): Promise<RunYtDlpResult> {
     child.on('close', (code) => {
       outLines?.flush();
       errLines.flush();
-      finish(undefined, code);
+      // Wait until the unpack folder is gone, so a retry (or the next process) sees the space again.
+      const cleanup = engineRunOf(child)?.finish() ?? Promise.resolve();
+      void cleanup.then(() => (abortError ? finish(abortError) : finish(undefined, code)));
     });
   });
+}
+
+interface ProbeAttempt {
+  version: string | undefined;
+  stderr: string;
+  root: string | undefined;
+}
+
+function probeAttempt(
+  binary: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ProbeAttempt> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let child: ChildProcess;
+    let stderr = '';
+    let out = '';
+    const done = (version: string | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ version, stderr, root: child ? engineRunOf(child)?.root : undefined });
+    };
+    const stop = () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Already gone.
+      }
+      done(undefined);
+    };
+    const onAbort = () => stop();
+    const timer = setTimeout(stop, timeoutMs);
+    try {
+      child = spawnYtDlp(binary, args);
+    } catch {
+      done(undefined);
+      return;
+    }
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => (stderr = (stderr + chunk).slice(-4096)));
+    child.on('error', () => done(undefined));
+    child.on('close', (code) => {
+      const cleanup = engineRunOf(child)?.finish() ?? Promise.resolve();
+      void cleanup.then(() =>
+        done(code === 0 && out.trim() ? (out.trim().split(/\r?\n/)[0] ?? undefined) : undefined),
+      );
+    });
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Run `<binary> <args>` (a `--version` style call) and return its first output line; undefined when the program does
+ * not run. When it cannot even unpack itself (full temp folder) the call is repeated once somewhere else, and a second
+ * failure of that kind throws the typed error instead of looking like a broken download.
+ */
+export async function probeEngine(
+  binary: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  const first = await probeAttempt(binary, args, timeoutMs, signal);
+  if (first.version || !isUnpackFailure(first.stderr)) return first.version;
+  if (first.root) reportUnpackFailure(first.root);
+  const second = await probeAttempt(binary, args, timeoutMs, signal);
+  if (second.version) return second.version;
+  if (isUnpackFailure(second.stderr)) throw classifyFailure(second.stderr, 'extract');
+  return undefined;
 }

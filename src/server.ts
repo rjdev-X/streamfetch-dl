@@ -7,14 +7,14 @@
  *   createServer({ port: 3000 });                    // standalone
  */
 import { createReadStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { StreamFetch } from './StreamFetch.js';
 import { isStreamFetchError } from './errors.js';
 import { isPrivateHost } from './utils/private-host.js';
+import { makeScratchDir } from './ytdlp/scratch.js';
 import type { AudioFormat, StreamFetchOptions } from './types.js';
 
 export interface HandlerOptions {
@@ -73,6 +73,7 @@ const STATUS: Record<string, number> = {
   NO_SUITABLE_FORMAT: 422,
   RATE_LIMITED: 429,
   BOT_CHECK: 503,
+  ENGINE_START_FAILED: 503,
   FILE_EXISTS: 409,
   NETWORK: 502,
   EXTRACTOR: 502,
@@ -400,7 +401,7 @@ export function createHandler(
               filename = `${name}.${s.format.container}`;
               size = s.format.contentLength || undefined;
             } else {
-              const dir = await mkdtemp(path.join(os.tmpdir(), 'streamfetch-'));
+              const dir = await makeScratchDir('streamfetch-');
               cleanup = () => rm(dir, { recursive: true, force: true });
               const result =
                 type === 'audio'

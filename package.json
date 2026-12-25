@@ -1,6 +1,6 @@
 {
   "name": "streamfetch-dl",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "All-in-one media downloader for Node.js and the command line: videos, audio, playlists, subtitles and pictures from YouTube, TikTok, Instagram, X and 1,700+ more sites. Wraps yt-dlp and gallery-dl, updates them automatically, bundles ffmpeg. GIF maker, direct links, ready-made HTTP API. TypeScript, no Python.",
   "keywords": [
     "streamfetch",

@@ -31,11 +31,18 @@ jobs:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     needs: lint
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    # GitHub's macOS runners are often short of capacity ("job was not acquired by Runner of type hosted"). That is
+    # an outage on their side, not a problem in the code, so it must not turn the whole run red.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [22, 24]
+        include:
+          - os: macos-latest
+            node: 24
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -51,6 +58,7 @@ jobs:
     name: Package (exports, ESM/CJS/TS consumers, bin)
     needs: lint
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

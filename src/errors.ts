@@ -14,6 +14,7 @@ export type ErrorCode =
   | 'AUTH_REQUIRED'
   | 'DRM_PROTECTED'
   | 'YTDLP_NOT_FOUND'
+  | 'ENGINE_START_FAILED'
   | 'YTDLP_FAILED'
   | 'GALLERYDL_NOT_FOUND'
   | 'GALLERYDL_FAILED'
@@ -103,6 +104,21 @@ export class YtDlpNotFoundError extends StreamFetchError {
       hint:
         'Let streamfetch-dl download it (needs internet access to github.com), or install yt-dlp on PATH, ' +
         'or set STREAMFETCH_YTDLP_PATH / --ytdlp-path to the executable.',
+      ...options,
+    });
+  }
+}
+
+/**
+ * The downloader program is there but cannot start: the standalone yt-dlp / gallery-dl unpack themselves into the
+ * temp folder on every start, and that folder is full or too small (typical for bot and game panels).
+ */
+export class EngineStartError extends StreamFetchError {
+  constructor(message: string, options: StreamFetchErrorOptions = {}) {
+    super('ENGINE_START_FAILED', message, {
+      hint:
+        'Free some disk space, or set `tempDir` (or the STREAMFETCH_TMPDIR environment variable) to a folder on a ' +
+        'disk with at least 300 MB free. Updating the engine does not help.',
       ...options,
     });
   }

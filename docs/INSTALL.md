@@ -1,6 +1,6 @@
 # Install guide
 
-streamfetch-dl needs **Node.js 22.12 or newer**. Everything else (yt-dlp, ffmpeg) is downloaded for you.
+streamfetch-dl needs **Node.js 22.12 or newer**. Everything else (yt-dlp, ffmpeg) is downloaded for you, once, on first use.
 
 Quick check of what you already have:
 
@@ -181,13 +181,13 @@ yt-dlp and gallery-dl live in streamfetch-dl's cache folder (`streamfetch-dl eng
 
 ## Behind a company proxy, or with no GitHub access
 
-| Situation                              | What to do                                                                                                            |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Corporate proxy                        | Set `HTTPS_PROXY=http://host:port` before running `npm install` and `streamfetch-dl`.                                 |
-| `github.com` blocked                   | Install yt-dlp yourself (it is a single file), then `STREAMFETCH_YTDLP_PATH=/path/to/yt-dlp`.                         |
-| `codeberg.org` blocked (pictures)      | Install gallery-dl yourself, then `STREAMFETCH_GALLERYDL_PATH=/path/to/gallery-dl`.                                   |
-| ffmpeg download blocked during install | Install ffmpeg with your package manager and set `STREAMFETCH_FFMPEG_PATH`, or set `FFMPEG_BINARIES_URL` to a mirror. |
-| `/tmp` is mounted noexec               | `STREAMFETCH_TMPDIR=./tmp` (any folder you can write to and run programs from).                                       |
+| Situation                         | What to do                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Corporate proxy                   | Set `HTTPS_PROXY=http://host:port` before running `npm install` and `streamfetch-dl`.                                 |
+| `github.com` blocked              | Install yt-dlp yourself (it is a single file), then `STREAMFETCH_YTDLP_PATH=/path/to/yt-dlp`.                         |
+| `codeberg.org` blocked (pictures) | Install gallery-dl yourself, then `STREAMFETCH_GALLERYDL_PATH=/path/to/gallery-dl`.                                   |
+| ffmpeg download blocked           | Install ffmpeg with your package manager and set `STREAMFETCH_FFMPEG_PATH`, or set `FFMPEG_BINARIES_URL` to a mirror. |
+| `/tmp` is mounted noexec          | `STREAMFETCH_TMPDIR=./tmp` (any folder you can write to and run programs from).                                       |
 
 ## Which systems work?
 

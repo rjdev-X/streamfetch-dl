@@ -8,6 +8,7 @@ import { classifyFailure } from './failures.js';
 import type { RawInfo } from './normalize.js';
 import type { ResolvedYtDlp } from './resolve.js';
 import { killTree, runYtDlp, spawnYtDlp, ytdlpEnv } from './run.js';
+import { engineGate, needsUnpack } from './scratch.js';
 
 const PROGRESS_PREFIX = 'TP';
 const FILE_PREFIX = 'FP';
@@ -184,29 +185,51 @@ export function streamFormat(run: StreamRun): Readable {
     '--no-progress',
   ];
   const out = new PassThrough();
-  const child = spawnYtDlp(run.binary.path, args, { env: ytdlpEnv() });
-  let stderr = '';
-  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
-    stderr = (stderr + chunk).slice(-16_384);
-    run.logger.debug(`yt-dlp: ${chunk.trimEnd()}`);
-  });
-  child.stdout?.pipe(out, { end: false });
-  child.on('error', (cause) =>
-    out.destroy(new NetworkError(`Cannot run yt-dlp: ${cause.message}`, { cause })),
-  );
-  child.on('close', (code) => {
-    if (code === 0) out.end();
-    else if (run.signal?.aborted) out.destroy(toAbortError(run.signal));
-    else out.destroy(classifyFailure(stderr, 'download'));
-  });
-  const stop = () => killTree(child);
-  out.on('close', () => {
-    if (child.exitCode === null) stop();
-  });
-  if (run.signal) {
-    if (run.signal.aborted) stop();
-    else run.signal.addEventListener('abort', stop, { once: true });
-  }
+  void (async () => {
+    let release: () => void;
+    try {
+      release = needsUnpack(run.binary.path) ? await engineGate.acquire(run.signal) : () => undefined;
+    } catch (error) {
+      out.destroy(error as Error);
+      return;
+    }
+    if (out.destroyed) {
+      release();
+      return;
+    }
+    let child: ReturnType<typeof spawnYtDlp>;
+    try {
+      child = spawnYtDlp(run.binary.path, args, { env: ytdlpEnv() });
+    } catch (cause) {
+      release();
+      out.destroy(new NetworkError(`Cannot run yt-dlp: ${(cause as Error).message}`, { cause }));
+      return;
+    }
+    child.once('close', release);
+    child.once('error', release);
+    let stderr = '';
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-16_384);
+      run.logger.debug(`yt-dlp: ${chunk.trimEnd()}`);
+    });
+    child.stdout?.pipe(out, { end: false });
+    child.on('error', (cause) =>
+      out.destroy(new NetworkError(`Cannot run yt-dlp: ${cause.message}`, { cause })),
+    );
+    child.on('close', (code) => {
+      if (code === 0) out.end();
+      else if (run.signal?.aborted) out.destroy(toAbortError(run.signal));
+      else out.destroy(classifyFailure(stderr, 'download'));
+    });
+    const stop = () => killTree(child);
+    out.on('close', () => {
+      if (child.exitCode === null) stop();
+    });
+    if (run.signal) {
+      if (run.signal.aborted) stop();
+      else run.signal.addEventListener('abort', stop, { once: true });
+    }
+  })();
   return out;
 }
 

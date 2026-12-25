@@ -1,8 +1,10 @@
+import { isUnpackFailure, lastScratch } from './scratch.js';
 import {
   AgeRestrictedError,
   AuthRequiredError,
   BotCheckError,
   DrmProtectedError,
+  EngineStartError,
   ExtractorError,
   FfmpegNotFoundError,
   InvalidArgumentError,
@@ -109,6 +111,22 @@ export function classifyFailure(stderr: string, kind: FailureKind, input?: strin
     details: { stderr: text.slice(-4000), stale: kind === 'download' && isStaleStreamFailure(text) },
   };
 
+  // The engine could not even unpack itself (PyInstaller bootloader): a machine problem, not a video problem.
+  if (isUnpackFailure(text)) {
+    const scratch = lastScratch();
+    const mib = scratch?.freeBytes === undefined ? undefined : Math.round(scratch.freeBytes / 1048576);
+    const line = text
+      .split(/\r?\n/)
+      .find((l) => /\[PYI-\d+/.test(l))
+      ?.trim();
+    return new EngineStartError(
+      `The downloader could not start: it unpacks itself into ${scratch?.dir ?? 'the temp folder'}, which ` +
+        `${mib === undefined ? 'is full or too small' : `has only ${mib} MB free`} (it needs about 150 MB per running copy).`,
+      {
+        details: { ...opts.details, tempDir: scratch?.dir, freeMiB: mib, output: line },
+      },
+    );
+  }
   // The downloader rejected a command-line value (a typo of ours or the caller's), which no retry or update fixes.
   const usage = /^\s*(?:yt-dlp|gallery-dl): error: (.+)$/im.exec(text);
   if (usage) {

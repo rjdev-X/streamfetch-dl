@@ -137,17 +137,19 @@ A second Ctrl+C exits immediately.
 
 ## Environment variables
 
-| Variable                        | Effect                                                             |
-| ------------------------------- | ------------------------------------------------------------------ |
-| `STREAMFETCH_YTDLP_PATH`        | Use this yt-dlp instead of the managed copy                        |
-| `STREAMFETCH_GALLERYDL_PATH`    | Use this gallery-dl instead of the managed copy                    |
-| `STREAMFETCH_YTDLP_CHANNEL`     | `stable`, `nightly` or `master`                                    |
-| `STREAMFETCH_COOKIES_URL`       | Cookie server to use (`off` disables it)                           |
-| `STREAMFETCH_FFMPEG_PATH`       | Use this ffmpeg instead of the bundled one                         |
-| `STREAMFETCH_CACHE_DIR`         | Where yt-dlp and its cache live (default: per-OS cache folder)     |
-| `STREAMFETCH_TMPDIR`            | Temp folder for yt-dlp's self-extraction (for `noexec` `/tmp`)     |
-| `STREAMFETCH_PASSWORD`          | Account password (keeps it out of shell history)                   |
-| `FFMPEG_BINARIES_URL`           | Mirror that ffmpeg-static downloads its binary from during install |
-| `HTTPS_PROXY` / `HTTP_PROXY`    | Default proxy                                                      |
-| `STREAMFETCH_NO_UPDATE_CHECK=1` | Turn off the daily "newer version available" check                 |
-| `NO_COLOR=1`                    | Plain output                                                       |
+| Variable                        | Effect                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| `STREAMFETCH_YTDLP_PATH`        | Use this yt-dlp instead of the managed copy                                     |
+| `STREAMFETCH_GALLERYDL_PATH`    | Use this gallery-dl instead of the managed copy                                 |
+| `STREAMFETCH_YTDLP_CHANNEL`     | `stable`, `nightly` or `master`                                                 |
+| `STREAMFETCH_COOKIES_URL`       | Cookie server to use (`off` disables it)                                        |
+| `STREAMFETCH_FFMPEG_PATH`       | Use this ffmpeg instead of the bundled or downloaded one                        |
+| `STREAMFETCH_CACHE_DIR`         | Where yt-dlp and its cache live (default: per-OS cache folder)                  |
+| `STREAMFETCH_TMPDIR`            | Temp folder for downloads and self-unpacking engines (`noexec` or tiny `/tmp`)  |
+| `STREAMFETCH_YTDLP_LAYOUT`      | `onefile` keeps the single-file yt-dlp instead of the one-directory build       |
+| `STREAMFETCH_ENGINE_UNPACK`     | `always` / `never`: override the guess of which engines unpack themselves       |
+| `STREAMFETCH_PASSWORD`          | Account password (keeps it out of shell history)                                |
+| `FFMPEG_BINARIES_URL`           | Mirror for ffmpeg downloads (ffmpeg-static's install and the built-in fallback) |
+| `HTTPS_PROXY` / `HTTP_PROXY`    | Default proxy                                                                   |
+| `STREAMFETCH_NO_UPDATE_CHECK=1` | Turn off the daily "newer version available" check                              |
+| `NO_COLOR=1`                    | Plain output                                                                    |

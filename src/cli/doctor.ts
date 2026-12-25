@@ -8,6 +8,7 @@ import { isStreamFetchError } from '../errors.js';
 import { StreamFetch } from '../StreamFetch.js';
 import type { StreamFetchOptions } from '../types.js';
 import { defaultCacheDir } from '../utils/fs.js';
+import { needsUnpack, scratchRoot } from '../ytdlp/scratch.js';
 import { table } from './output.js';
 
 const PROBE_VIDEO = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
@@ -66,6 +67,23 @@ export async function runDoctor(
     add('ok', 'temp dir', instance.tempDir ?? os.tmpdir());
   } catch (error) {
     add('fail', 'temp dir', `not writable: ${(error as Error).message}`);
+  }
+
+  // A single-file yt-dlp unpacks about 90 MB into a temp folder every time it starts (a RAM disk is often too small);
+  // the one-directory build streamfetch-dl installs by default does not.
+  if (!instance.extractor) {
+    const engine = await yt.getEngine().catch(() => undefined);
+    if (engine && !needsUnpack(engine.path)) {
+      add('ok', 'engine start', 'no unpacking needed, any number of downloads can run at once');
+    } else if (engine) {
+      const unpack = scratchRoot();
+      const unpackMiB = unpack.freeBytes === undefined ? undefined : Math.round(unpack.freeBytes / 1048576);
+      add(
+        unpackMiB !== undefined && unpackMiB < 200 ? 'warn' : 'ok',
+        'engine unpack dir',
+        `${unpack.dir}${unpackMiB === undefined ? '' : ` (${unpackMiB} MB free, each running copy needs about 150 MB)`}`,
+      );
+    }
   }
 
   add('ok', 'proxy', instance.proxy ? withoutCredentials(instance.proxy) : 'none');

@@ -1,9 +1,11 @@
 import { constants } from 'node:fs';
 import { access, chmod, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { FfmpegNotFoundError } from '../errors.js';
+import { FfmpegNotFoundError, throwIfAborted } from '../errors.js';
+import type { Logger } from '../types.js';
+import { installFfmpeg, managedFfmpegPath } from './install.js';
 
-export type FfmpegSource = 'option' | 'env' | 'ffmpeg-static' | 'path';
+export type FfmpegSource = 'option' | 'env' | 'ffmpeg-static' | 'path' | 'managed';
 
 export interface ResolvedFfmpeg {
   path: string;
@@ -62,10 +64,24 @@ export async function ffmpegStaticPath(): Promise<string | undefined> {
   }
 }
 
-/** Resolve explicit path, environment, bundled binary, then PATH. */
+export interface ResolveFfmpegOptions {
+  /** Where the downloaded fallback copy lives (`<cacheDir>/bin`). `false` turns the download off. */
+  cacheDir?: string | false | undefined;
+  /** Download ffmpeg when nothing else is found. Default `true`. */
+  autoInstall?: boolean | undefined;
+  fetch?: typeof fetch | undefined;
+  logger?: Logger | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Resolve the explicit path, `STREAMFETCH_FFMPEG_PATH`, the bundled ffmpeg-static binary, ffmpeg on PATH, a copy
+ * downloaded earlier, and finally download one (see install.ts).
+ */
 export async function resolveFfmpeg(
   explicit?: string,
   env: NodeJS.ProcessEnv = process.env,
+  options: ResolveFfmpegOptions = {},
 ): Promise<ResolvedFfmpeg> {
   if (explicit) {
     if (await ensureExecutable(explicit)) return { path: explicit, source: 'option' };
@@ -83,13 +99,32 @@ export async function resolveFfmpeg(
   const onPath = await findOnPath('ffmpeg', env);
   if (onPath) return { path: onPath, source: 'path' };
 
-  const message = bundled
-    ? `The bundled ffmpeg binary is missing (${bundled}); its download step probably did not run.`
-    : 'ffmpeg not found: ffmpeg-static is not installed and no ffmpeg is on PATH.';
+  const canDownload = options.cacheDir !== false && options.autoInstall !== false;
+  const earlier = managedFfmpegPath(options.cacheDir);
+  if (options.cacheDir !== false && (await ensureExecutable(earlier)))
+    return { path: earlier, source: 'managed' };
+
+  let downloadFailure: Error | undefined;
+  if (canDownload) {
+    try {
+      return { path: await installFfmpeg({ ...options, env }), source: 'managed' };
+    } catch (error) {
+      throwIfAborted(options.signal);
+      downloadFailure = error as Error;
+    }
+  }
+
+  const message = downloadFailure
+    ? `ffmpeg was not found and could not be downloaded: ${downloadFailure.message}`
+    : bundled
+      ? `The bundled ffmpeg binary is missing (${bundled}); its download step probably did not run.`
+      : 'ffmpeg not found: ffmpeg-static is not installed and no ffmpeg is on PATH.';
   throw new FfmpegNotFoundError(message, {
     details: { bundled },
     hint:
-      'Run `npm rebuild ffmpeg-static` (allow its install script; behind a proxy set FFMPEG_BINARIES_URL to a mirror), ' +
-      `or set ${FFMPEG_ENV} to an ffmpeg executable, or install ffmpeg on PATH.`,
+      `Set ${FFMPEG_ENV} to an ffmpeg executable, install ffmpeg on PATH, or run \`npm rebuild ffmpeg-static\` ` +
+      '(behind a proxy set FFMPEG_BINARIES_URL to a mirror).' +
+      (options.autoInstall === false ? ' Automatic download is off (ffmpegAutoInstall: false).' : ''),
+    ...(downloadFailure ? { cause: downloadFailure } : {}),
   });
 }

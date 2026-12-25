@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -10,7 +9,7 @@ import { ensureExecutable, findOnPath } from '../ffmpeg/resolve.js';
 import { silentLogger } from '../logger.js';
 import type { Logger } from '../types.js';
 import { defaultCacheDir } from '../utils/fs.js';
-import { ytdlpEnv } from '../ytdlp/run.js';
+import { probeEngine } from '../ytdlp/run.js';
 
 export const GALLERYDL_ENV = 'STREAMFETCH_GALLERYDL_PATH';
 
@@ -26,7 +25,7 @@ export interface ResolvedGalleryDl {
 const WEB = 'https://codeberg.org/mikf/gallery-dl';
 const API = 'https://codeberg.org/api/v1/repos/mikf/gallery-dl/releases/latest';
 /** Used only when Codeberg cannot be asked for the latest release. */
-export const PINNED_TAG = 'v1.32.23';
+export const PINNED_TAG = 'v1.32.18';
 
 const DAY_MS = 24 * 3600 * 1000;
 const PROBE_TIMEOUT_MS = 30_000;
@@ -70,42 +69,7 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
 }
 
 export function probeGalleryDlVersion(binary: string, signal?: AbortSignal): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (value: string | undefined) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(value);
-    };
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(binary, ['--version'], {
-        env: ytdlpEnv(),
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-    } catch {
-      resolve(undefined);
-      return;
-    }
-    let out = '';
-    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
-    child.on('error', () => done(undefined));
-    child.on('close', (code) => done(code === 0 && out.trim() ? out.trim().split(/\r?\n/)[0] : undefined));
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      done(undefined);
-    }, PROBE_TIMEOUT_MS);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        child.kill('SIGKILL');
-        done(undefined);
-      },
-      { once: true },
-    );
-  });
+  return probeEngine(binary, ['--version'], PROBE_TIMEOUT_MS, signal);
 }
 
 /** Latest release tag (`v1.32.18`): Codeberg API first, then the `latest` redirect, then the pinned tag. */

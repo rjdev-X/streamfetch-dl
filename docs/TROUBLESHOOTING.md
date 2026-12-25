@@ -91,6 +91,24 @@ The standalone yt-dlp unpacks itself into the temp folder when it starts. On hos
 that fails: set `STREAMFETCH_TMPDIR` to a writable folder you can execute from (for example `./tmp`). On read-only
 filesystems (Vercel, Lambda) streamfetch-dl uses `/tmp/streamfetch-dl-cache` automatically; set `STREAMFETCH_CACHE_DIR` to choose another.
 
+## `[PYI-...] Failed to extract ...: decompression resulted in return code -1` (`ENGINE_START_FAILED`, exit 6)
+
+The single-file yt-dlp is a self-unpacking program: every time it starts it writes about 90 MB into the temp folder and
+deletes it when it ends. Bot and game panels often give `/tmp` only 100 MB, so one copy fits but two at once do not (a
+video and its audio download side by side), and the half-unpacked folders of the failed copies keep the folder full until
+the container restarts. Every start after that fails with `[PYI-NNN:ERROR] Failed to extract curl_cffi/_wrapper.abi3.so`
+or a similar file.
+
+Since 1.0.4 streamfetch-dl installs yt-dlp's **one-directory build**, which unpacks nothing, so the size of `/tmp` does not
+matter and any number of downloads run at once. An older single-file install is replaced automatically (on the next
+update check, or right away when it cannot start). Programs that still unpack themselves (gallery-dl, a single-file
+yt-dlp you pointed to with `ytdlpPath`) get their own unpack folder per run that is removed afterwards, on the disk next
+to the engine cache when the OS temp dir has less than about 300 MB free, and a run that fails to unpack is repeated once
+elsewhere. If the error remains, the message names the folder and how much room it has: free some space, or set
+`tempDir` (or `STREAMFETCH_TMPDIR`) to a folder on a roomy disk. `streamfetch-dl doctor` shows what is in use. Updating
+the engine does not help with this error, but `streamfetch-dl engine --update --force` reinstalls it as the
+one-directory build if you want to do it by hand. If you set `STREAMFETCH_YTDLP_LAYOUT=onefile`, remove that.
+
 ## yt-dlp missing or won't run (`YTDLP_NOT_FOUND`, exit 6)
 
 streamfetch-dl installs a standalone yt-dlp from `github.com/yt-dlp/yt-dlp` on first use and checks its SHA-256. This fails
@@ -129,7 +147,11 @@ see this error, they were all refused (expired or locked): add fresh ones. `stre
 
 ## ffmpeg not found
 
-`ffmpeg-static` downloads its binary in an install script. That step doesn't run when:
+Since 1.0.4 streamfetch-dl downloads ffmpeg itself (once, about 30 MB, into the cache folder) when the option,
+`STREAMFETCH_FFMPEG_PATH`, `ffmpeg-static` and `PATH` all come up empty, so this error now means that download failed
+too (GitHub blocked, read-only cache folder, no build for your CPU) or you turned it off with `ffmpegAutoInstall: false`.
+Fix one of those, or use one of the options below. `ffmpeg-static` downloads its binary in an install script. That step
+doesn't run when:
 
 - scripts are disabled (`npm i --ignore-scripts`, `ignore-scripts=true` in `.npmrc`, or npm's `allowScripts` policy).
   Fix: `npm rebuild ffmpeg-static`, or `npm install-scripts approve ffmpeg-static` and reinstall.
